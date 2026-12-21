@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deny-by-default policy for AI agents — AgentGuard Field Notes</title>
+  <meta name="description" content="A practical policy model for agent actions: default deny, deny-overrides-allow, literal glob matching, time-window constraints, append-only versions and fail-closed evaluation.">
+  <link rel="canonical" href="https://nastycoder-prog.github.io/agentguard-site/notes/deny-by-default-agent-policies.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Deny by default for AI agents">
+  <meta property="og:description" content="A practical policy model for agent actions: default deny, deny-overrides-allow, literal glob matching, time-window constraints, append-only versions and fail-closed evaluation.">
+  <meta property="og:url" content="https://nastycoder-prog.github.io/agentguard-site/notes/deny-by-default-agent-policies.html">
+  <meta property="og:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/deny-by-default-agent-policies.png">
+  <meta property="og:site_name" content="AgentGuard Field Notes">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Deny by default for AI agents">
+  <meta name="twitter:description" content="A practical policy model for agent actions: default deny, deny-overrides-allow, literal glob matching, time-window constraints, append-only versions and fail-closed evaluation.">
+  <meta name="twitter:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/deny-by-default-agent-policies.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap bar">
+      <a class="brand" href="../"><span class="mark">AG</span> AgentGuard <span class="slash">/</span> <span class="field">Field Notes</span></a>
+      <nav aria-label="Primary">
+        <a href="./">All notes</a>
+        <a href="../#how">How it works</a>
+        <a class="pill" href="../#pilot">Free Phase 1 pilot</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="article">
+      <header class="article-head wrap">
+        <p class="kicker">Policy design</p>
+        <h1>Deny by default for AI agents: a policy model reviewers can read</h1>
+        <p class="dek">Explicit allow grants, deny overrides, scoped globs and time windows make an agent’s authority small enough to review — and failures predictable enough to debug.</p>
+        <div class="meta">
+          <span>21 Dec 2026</span><span aria-hidden="true">·</span><span>7 min read</span>
+          <span aria-hidden="true">·</span><span>AgentGuard Field Notes</span>
+        </div>
+      </header>
+      <div class="article-body wrap">
+<p>Most authorization bugs in agent systems are not clever. They come from a policy that is
+implicit, a token with more scope than the task, or a rule whose behavior under an edge case
+nobody can predict. The fix is not necessarily a bigger policy language. Often it is a smaller
+one with an explicit default and a decision you can explain.</p>
+
+<p>AgentGuard M1 uses a deliberately small policy model. This note explains how it evaluates
+requests, what it guarantees on failure, and how to write rules a security reviewer can read
+without running the code.</p>
+
+<h2>Default deny, with explicit allow grants</h2>
+<p>Every agent request is denied unless at least one active <code>allow</code> policy matches.
+There is no “authenticated means allowed” fallback. An admin defines policies with six fields:</p>
+
+<table>
+  <thead><tr><th>Field</th><th>Meaning in M1</th></tr></thead>
+  <tbody>
+    <tr><td><code>name</code></td><td>Stable policy identity; versions are append-only.</td></tr>
+    <tr><td><code>subject</code></td><td>Matches the authenticated agent’s generated <code>agent_id</code>, not its display name.</td></tr>
+    <tr><td><code>effect</code></td><td><code>allow</code> or <code>deny</code>.</td></tr>
+    <tr><td><code>resource</code></td><td>The target, e.g. <code>docs/invoice-42</code>.</td></tr>
+    <tr><td><code>action</code></td><td>A registered action, e.g. <code>docs.write</code>.</td></tr>
+    <tr><td><code>constraints</code></td><td>Optional; in M1 only <code>time_window</code> is supported.</td></tr>
+  </tbody>
+</table>
+
+<p>Subject is bound to the credential’s agent ID, not a display name. A request body cannot
+spoof another agent by adding a field, and headers such as <code>X-Agent-Id</code> are ignored.
+The schema rejects extra fields with <code>422</code>.</p>
+
+<h2>Deny always wins</h2>
+<p>If a deny rule matches, the decision is deny — regardless of policy order or how many allow
+rules also match. Order dependence is a common source of “allow-all plus an exception” bugs;
+making deny an override keeps the blast radius rule separate from the normal grants.</p>
+
+<pre><code># Allow the billing agent to read invoices, but never write them
+{"name":"billing-read","subject":"agt_...","effect":"allow",
+ "resource":"docs/invoice-*","action":"docs.read"}
+
+{"name":"billing-no-write","subject":"agt_...","effect":"deny",
+ "resource":"docs/invoice-*","action":"docs.write"}</code></pre>
+
+<p>A matching deny with the same action blocks the write even if a broader allow exists.
+Conflicts are resolved by the deny, and the audit event records which policy matched. Note that
+per-policy audit records identify the matched policy and version, so you can review which grant
+actually applied.</p>
+
+<h2>A small matcher is easier to verify</h2>
+<p>Patterns support exactly one wildcard: <code>*</code>. It matches any sequence of characters,
+including <code>/</code>. Matching is case-sensitive and anchored to the full string. Every
+other regex-like character — <code>.</code>, parentheses, <code>+</code>, brackets,
+<code>?</code>, <code>$</code>, braces — is treated literally.</p>
+
+<ul>
+  <li><code>docs/invoice-*</code> matches <code>docs/invoice-42</code>.</li>
+  <li><code>docs/*</code> matches <code>docs/invoice-42</code> and any nested path after it.</li>
+  <li><code>docs/a.b</code> matches the literal dot in <code>docs/a.b</code>; it is not a regex
+    wildcard.</li>
+</ul>
+
+<p>Pattern length is bounded (1–512 characters for resource/action patterns; 200 for
+subject/action), which keeps evaluation predictable. The evaluator is a pure function with no
+I/O and no cache: policy changes take effect on the next request.</p>
+
+<h2>Time windows, DST and fail-closed behavior</h2>
+<p>The one M1 constraint is <code>time_window</code>, with a start, end and IANA timezone:</p>
+
+<pre><code>{"time_window":{"start":"09:00","end":"17:30","tz":"Europe/London"}}</code></pre>
+
+<p>The window is half-open <code>[start, end)</code> in the named timezone. If
+<code>start &gt; end</code>, the window crosses midnight. Two daylight-saving rules matter:</p>
+<ul>
+  <li>At a DST gap (a local time that does not exist), the constraint does not match. It fails
+    closed instead of guessing.</li>
+  <li>At a DST overlap (a repeated local hour), only the first occurrence (fold 0) is used; the
+    repeated hour is outside the window.</li>
+</ul>
+
+<p>Unknown or malformed constraint shapes are rejected when the policy is created. If one ever
+reaches evaluation anyway, it fails closed. If policy evaluation itself errors, the gateway
+returns <code>503 POLICY_EVAL_FAILED</code> and executes nothing; it does not fall through to
+allow.</p>
+
+<h2>Policies are versioned, not edited</h2>
+<p>An admin creating a policy with a name that already exists disables the previous active
+version and creates <code>version = max + 1</code> in one transaction. Policies are never
+mutated in place. A separate disable endpoint deactivates a version. Audit events include admin
+mutations as well as runtime decisions, so “who changed the policy and when” is part of the
+record.</p>
+
+<p>Why avoid editing? Because an audit trail is far less useful if the rule that existed at
+decision time can be overwritten a minute later. Versions let an investigator see that
+sequence 14 matched policy version 3 while sequence 27 matched version 4. It also makes
+concurrent admin changes explicit: version insert conflicts return
+<code>409 POLICY_VERSION_CONFLICT</code> so the caller can retry.</p>
+
+<h2>Make denials actionable</h2>
+<p>A denial should tell a developer what happened without leaking sensitive internals. M1
+returns <code>application/problem+json</code> with a stable code such as
+<code>POLICY_DENIED</code>, a one-line <code>fix</code>, a <code>recovery</code> object and a
+<code>request_id</code>. The <code>/v1/authorize</code> endpoint evaluates the same policy path
+without executing a tool, which is useful for preflight debugging and automated checks.</p>
+
+<p>Pre-policy blocks — a suspended or revoked agent — are still attributable. They return
+<code>403</code>, are recorded as <code>execution.blocked</code> with a null decision and
+policy, and create no execution row. That separation is useful when a key was revoked but the
+caller keeps retrying.</p>
+
+<div class="callout">
+  <h3>A review checklist for your own agent policy</h3>
+  <ol>
+    <li>Name the agent identity that actually authenticates, not a nickname.</li>
+    <li>Grant the narrowest resource pattern and action that completes the workflow.</li>
+    <li>Add deny rules for destructive actions you never want, even under a broad allow.</li>
+    <li>Bound time windows and confirm DST behavior for your timezone.</li>
+    <li>Decide what happens if policy evaluation fails: it must be deny, never allow.</li>
+  </ol>
+</div>
+
+<h2>Scope of the M1 model</h2>
+<p>M1 does not implement OPA, Rego, attribute stores or approval workflows. It registers only
+two example actions, <code>docs.read</code> and <code>docs.write</code>; requests for unknown
+actions are rejected so they cannot inflate the audit chain. The policy model is intentionally
+small enough to inspect during a 30-day non-production evaluation. If you need a
+general-purpose policy engine across many services today, this is not that product yet.</p>
+
+<p>If your reviewer would rather read ten explicit rules than trace an IAM graph, the
+<a href="../#pilot">free Phase 1 pilot</a> is the place to test that with one real workflow.</p>
+      </div>
+    </article>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-cta">
+        <div>
+          <p class="kicker">Phase 1 · Free pilot programme</p>
+          <h2>Put your agent’s next action on the record.</h2>
+          <p>AgentGuard M1 is an early evaluation build. M1 is not independently audited, is
+            single-tenant SQLite with no external audit anchor, and ships only the
+            <code>docs.read</code> and <code>docs.write</code> example actions. Read the known limits
+            before applying.</p>
+        </div>
+        <div class="footer-actions">
+          <a class="btn primary" href="../#pilot">Apply for the free pilot</a>
+          <a class="btn ghost" href="./">Read more field notes</a>
+        </div>
+      </div>
+      <div class="footer-meta">
+        <span>© 2026 AgentGuard. Proprietary evaluation software. No source-code grant.</span>
+        <span><a href="../">Home</a> · <a href="./">Field Notes</a> · <a href="mailto:awkencontact@gmail.com">Contact the pilot inbox</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentGuard Field Notes — agent permissions, idempotency and audit trails</title>
+  <meta name="description" content="Technical notes on agent execution controls: deny-by-default policy, transactional execution, idempotent retries and hash-chained audit trails.">
+  <link rel="canonical" href="https://nastycoder-prog.github.io/agentguard-site/notes/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AgentGuard Field Notes">
+  <meta property="og:description" content="Technical notes on agent execution controls: deny-by-default policy, transactional execution, idempotent retries and hash-chained audit trails.">
+  <meta property="og:url" content="https://nastycoder-prog.github.io/agentguard-site/notes/">
+  <meta property="og:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/notes-index.png">
+  <meta property="og:site_name" content="AgentGuard Field Notes">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="AgentGuard Field Notes">
+  <meta name="twitter:description" content="Technical notes on agent execution controls: deny-by-default policy, transactional execution, idempotent retries and hash-chained audit trails.">
+  <meta name="twitter:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/notes-index.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap bar">
+      <a class="brand" href="../"><span class="mark">AG</span> AgentGuard <span class="slash">/</span> <span class="field">Field Notes</span></a>
+      <nav aria-label="Primary">
+        <a href="./">All notes</a>
+        <a href="../#how">How it works</a>
+        <a class="pill" href="../#pilot">Free Phase 1 pilot</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="index-hero wrap">
+      <p class="kicker">Field Notes · Practical agent execution controls</p>
+      <h1>Notes on proving what your agent did.</h1>
+      <p class="dek wide">Short, technical write-ups about agent permissions, transactional execution,
+        idempotent retries and hash-chained audit trails — written from the implementation and
+        published limits of AgentGuard M1, with links to primary sources.</p>
+      <div class="notice"><strong>Read with the M1 scope in mind.</strong> AgentGuard M1 is an early
+        evaluation build with two example actions, single-tenant SQLite, no external audit anchor
+        and no independent audit. The notes separate what the design does from what it cannot prove.
+        <a href="../#pilot">Free Phase 1 pilot details →</a></div>
+    </section>
+    <section class="wrap index-grid" aria-label="Field notes">
+      <article class="card">
+        <p class="kicker">Permissions &amp; provenance</p>
+        <h2><a href="prove-what-agent-did.html">Your agent has credentials. Can you prove what it did?</a></h2>
+        <p>AI agents often act with ambient credentials while logs show intent, not proof. A practical look at deny-by-default policy, governed execution and hash-chained audit for small teams.</p>
+        <p class="card-meta">21 Dec 2026 · 7 min read</p>
+        <a class="read" href="prove-what-agent-did.html">Read note <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="card">
+        <p class="kicker">Audit integrity</p>
+        <h2><a href="hash-chained-audit-trail-limits.html">What a hash-chained audit log proves — and what it doesn’t</a></h2>
+        <p>A technical walkthrough of hash-chained audit logs: canonical payloads, prev-hash linkage, verification, truncation and DB-rewrite limits, and why external anchoring belongs in the roadmap.</p>
+        <p class="card-meta">21 Dec 2026 · 8 min read</p>
+        <a class="read" href="hash-chained-audit-trail-limits.html">Read note <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="card">
+        <p class="kicker">Transactional execution</p>
+        <h2><a href="idempotent-agent-writes.html">Retries happen. Duplicate side effects shouldn’t.</a></h2>
+        <p>How idempotency keys, stored replays, in-flight conflicts and savepoint-backed tool execution prevent duplicate agent writes and keep side effects aligned with the audit trail.</p>
+        <p class="card-meta">21 Dec 2026 · 8 min read</p>
+        <a class="read" href="idempotent-agent-writes.html">Read note <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="card">
+        <p class="kicker">Policy design</p>
+        <h2><a href="deny-by-default-agent-policies.html">Deny by default for AI agents: a policy model reviewers can read</a></h2>
+        <p>A practical policy model for agent actions: default deny, deny-overrides-allow, literal glob matching, time-window constraints, append-only versions and fail-closed evaluation.</p>
+        <p class="card-meta">21 Dec 2026 · 7 min read</p>
+        <a class="read" href="deny-by-default-agent-policies.html">Read note <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="card">
+        <p class="kicker">MCP &amp; tool access</p>
+        <h2><a href="mcp-security-small-teams.html">MCP security for small teams: five controls from the official guidance</a></h2>
+        <p>A plain-language checklist for MCP security based on the official MCP security best practices: confused deputy, token passthrough, SSRF, session handling, local server compromise and least privilege.</p>
+        <p class="card-meta">21 Dec 2026 · 8 min read</p>
+        <a class="read" href="mcp-security-small-teams.html">Read note <span aria-hidden="true">→</span></a>
+      </article>
+
+    </section>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-cta">
+        <div>
+          <p class="kicker">Phase 1 · Free pilot programme</p>
+          <h2>Put your agent’s next action on the record.</h2>
+          <p>AgentGuard M1 is an early evaluation build. M1 is not independently audited, is
+            single-tenant SQLite with no external audit anchor, and ships only the
+            <code>docs.read</code> and <code>docs.write</code> example actions. Read the known limits
+            before applying.</p>
+        </div>
+        <div class="footer-actions">
+          <a class="btn primary" href="../#pilot">Apply for the free pilot</a>
+          <a class="btn ghost" href="./">Read more field notes</a>
+        </div>
+      </div>
+      <div class="footer-meta">
+        <span>© 2026 AgentGuard. Proprietary evaluation software. No source-code grant.</span>
+        <span><a href="../">Home</a> · <a href="./">Field Notes</a> · <a href="mailto:awkencontact@gmail.com">Contact the pilot inbox</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Idempotent AI-agent writes and transactional audit — AgentGuard Field Notes</title>
+  <meta name="description" content="How idempotency keys, stored replays, in-flight conflicts and savepoint-backed tool execution prevent duplicate agent writes and keep side effects aligned with the audit trail.">
+  <link rel="canonical" href="https://nastycoder-prog.github.io/agentguard-site/notes/idempotent-agent-writes.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Retries happen. Duplicate side effects shouldn&#x27;t.">
+  <meta property="og:description" content="How idempotency keys, stored replays, in-flight conflicts and savepoint-backed tool execution prevent duplicate agent writes and keep side effects aligned with the audit trail.">
+  <meta property="og:url" content="https://nastycoder-prog.github.io/agentguard-site/notes/idempotent-agent-writes.html">
+  <meta property="og:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/idempotent-agent-writes.png">
+  <meta property="og:site_name" content="AgentGuard Field Notes">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Retries happen. Duplicate side effects shouldn&#x27;t.">
+  <meta name="twitter:description" content="How idempotency keys, stored replays, in-flight conflicts and savepoint-backed tool execution prevent duplicate agent writes and keep side effects aligned with the audit trail.">
+  <meta name="twitter:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/idempotent-agent-writes.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap bar">
+      <a class="brand" href="../"><span class="mark">AG</span> AgentGuard <span class="slash">/</span> <span class="field">Field Notes</span></a>
+      <nav aria-label="Primary">
+        <a href="./">All notes</a>
+        <a href="../#how">How it works</a>
+        <a class="pill" href="../#pilot">Free Phase 1 pilot</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="article">
+      <header class="article-head wrap">
+        <p class="kicker">Transactional execution</p>
+        <h1>Retries happen. Duplicate side effects shouldn’t.</h1>
+        <p class="dek">Timeouts and retries are normal in distributed systems. An agent that writes through a tool needs more than a try/except around the HTTP call.</p>
+        <div class="meta">
+          <span>21 Dec 2026</span><span aria-hidden="true">·</span><span>8 min read</span>
+          <span aria-hidden="true">·</span><span>AgentGuard Field Notes</span>
+        </div>
+      </header>
+      <div class="article-body wrap">
+<p>Retries are not an edge case in agent systems. A model call times out; the runtime retries. A
+tool request returns a 502 after the upstream write already committed; the agent tries again. A
+worker restarts mid-task and replays its plan from the top. If the tool is a read, the cost is
+latency. If the tool writes, you can end up with two invoices, two tickets or a second
+“completed” message sent to a customer.</p>
+
+<p>Wrapping the call in a <code>try/except</code> does not solve this. The hard part is knowing
+whether the first attempt took effect at all.</p>
+
+<h2>Idempotency is a server-side promise</h2>
+<p>An <code>Idempotency-Key</code> is a client-chosen identifier for one logical operation. The
+gateway stores what happened for that key and returns the original outcome when the same
+request arrives again. Two things have to be true for that to be safe:</p>
+<ol>
+  <li>The key is bound to the request content. Reusing a key for a different body must fail
+    loudly, not silently return the wrong result.</li>
+  <li>Concurrent duplicates are handled explicitly. If the first request is still running, the
+    second should be told to wait, not allowed to execute in parallel.</li>
+</ol>
+
+<p>AgentGuard M1 implements these semantics per agent. The first request with a new key stores a
+pending claim. A replay with the same key and the same body returns the stored status and body
+with the <em>original</em> <code>request_id</code> and an <code>Idempotent-Replay: true</code>
+header. Reusing the key with a different body returns <code>409 IDEMPOTENCY_CONFLICT</code>.
+A duplicate while the first is still in flight returns <code>425 IDEMPOTENCY_IN_FLIGHT</code>
+with <code>Retry-After</code>. Stale claims older than the configured threshold
+(<code>IDEMPOTENCY_STALE_SECONDS</code>, default 60) can be reclaimed with a compare-and-swap
+rather than simply overwritten.</p>
+
+<p>Failures are stored too. If execution fails, the problem+json response is kept with the claim
+so retries of the same key replay the same failure instead of re-running the side effect. That
+distinction matters for debugging: a replay is not a new event.</p>
+
+<h2>Claims, policy and the transaction boundary</h2>
+<p>Idempotency and authorization have to agree on ordering. M1 commits the pending claim before
+policy evaluation and updates it when the request reaches its outcome. Denied requests still
+produce a structured response and an audit record, but a denial never executes the tool and
+never writes a document.</p>
+
+<p>Allowed requests take a second path inside the database transaction. The tool adapter runs
+inside a SQLAlchemy <code>SAVEPOINT</code> (<code>session.begin_nested()</code>). If the adapter
+raises an unexpected exception, only the adapter’s writes roll back. The gateway can still
+record the failed execution, complete the idempotency claim and append the
+<code>execution.failed</code> audit event before returning
+<code>500 TOOL_EXECUTION_FAILED</code> with <code>recovery.side_effects = "none"</code>.</p>
+
+<pre><code>POST /v1/execute
+Authorization: Bearer $AGENT_KEY
+Idempotency-Key: invoice-42-write-1
+Content-Type: application/json
+
+{"tool":"docs.write","resource":"docs/invoice-42",
+ "input":{"content":"invoice 42: paid"}}
+
+# First response: 200, request_id req_01H...
+# Exact replay:   200, same body, Idempotent-Replay: true
+# New body, same key: 409 IDEMPOTENCY_CONFLICT
+# Duplicate in flight: 425 IDEMPOTENCY_IN_FLIGHT, Retry-After</code></pre>
+
+<div class="callout">
+  <h3>What “in the same transaction” buys you</h3>
+  <p>The write, its execution row and its audit event do not drift apart because a later log
+  call failed. If the write rolls back, the record says the tool failed and no side effect
+  remains. If the write commits, the row and event commit with it.</p>
+</div>
+
+<h2>Three details that are easy to get wrong</h2>
+
+<h3>1. “Same body” needs a deterministic comparison</h3>
+<p>The gateway compares the request body it stored for the claim with the incoming request. If
+your agent runtime randomizes field order or injects a timestamp into the JSON body on every
+retry, you will get a conflict even though you think you sent the same request. Treat the
+idempotency key as belonging to one immutable request payload, and add a fresh key when the
+operation genuinely changes.</p>
+
+<h3>2. A timeout is not a denial</h3>
+<p>A 425 in-flight response tells the caller the original request may still complete. Retrying
+immediately with a new key is how duplicates happen. Wait for <code>Retry-After</code>, then
+retry with the <em>same</em> key. If the operation is still pending after the stale threshold,
+reclaim semantics allow progress, but your agent should still treat the key as the same logical
+operation.</p>
+
+<h3>3. Idempotency is not request signing</h3>
+<p>M1 stores bearer credentials. A captured credential can be replayed until it expires or is
+revoked; idempotency only deduplicates identical requests carrying the same key. Transport must
+be TLS, credentials should be short-lived and rotated, and request signing with a replay window
+is an M2 item. Saying “we have idempotency” is not the same as saying “requests cannot be
+replayed.”</p>
+
+<h2>What this looks like for a small workflow</h2>
+<p>Suppose an agent marks a document as paid. A timeout occurs after the gateway wrote the
+document and audit event but before the agent read the response. The agent retries with the
+same key and body. Instead of writing again, it receives the stored 200 with the original
+<code>request_id</code>. The audit chain contains one execution event for that operation, tied
+to one decision and one write.</p>
+
+<p>Now suppose the agent changes the amount and reuses the key by mistake. The gateway returns
+<code>409 IDEMPOTENCY_CONFLICT</code> rather than overwriting the earlier result. The
+<code>fix</code> field tells the developer to use a new key for a different body — and the
+failure is attributable to the caller, not buried in tool code.</p>
+
+<h2>Honest scope</h2>
+<p>AgentGuard M1 ships exactly two example actions, <code>docs.read</code> and
+<code>docs.write</code>, against local SQLite documents. Tool adapters in M1 do not make
+network calls; any future external side effect will need an outbox or provider-side idempotency
+as well. Idempotency claims are scoped per agent, stale reclamation uses compare-and-swap, and
+M1 runs as a single process with SQLite. None of that is a claim of exactly-once delivery across
+arbitrary external systems. It is a clear, testable contract for the actions the gateway
+executes itself.</p>
+
+<p>If you have one internal workflow where an agent writes and retries are already making you
+nervous, the <a href="../#pilot">free Phase 1 evaluation</a> is a low-commitment way to test
+whether a transaction-coupled audit trail makes your next review easier.</p>
+      </div>
+    </article>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-cta">
+        <div>
+          <p class="kicker">Phase 1 · Free pilot programme</p>
+          <h2>Put your agent’s next action on the record.</h2>
+          <p>AgentGuard M1 is an early evaluation build. M1 is not independently audited, is
+            single-tenant SQLite with no external audit anchor, and ships only the
+            <code>docs.read</code> and <code>docs.write</code> example actions. Read the known limits
+            before applying.</p>
+        </div>
+        <div class="footer-actions">
+          <a class="btn primary" href="../#pilot">Apply for the free pilot</a>
+          <a class="btn ghost" href="./">Read more field notes</a>
+        </div>
+      </div>
+      <div class="footer-meta">
+        <span>© 2026 AgentGuard. Proprietary evaluation software. No source-code grant.</span>
+        <span><a href="../">Home</a> · <a href="./">Field Notes</a> · <a href="mailto:awkencontact@gmail.com">Contact the pilot inbox</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

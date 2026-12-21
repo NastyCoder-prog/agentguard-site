@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Can you prove what your AI agent did? Permissions and provenance — AgentGuard Field Notes</title>
+  <meta name="description" content="AI agents often act with ambient credentials while logs show intent, not proof. A practical look at deny-by-default policy, governed execution and hash-chained audit for small teams.">
+  <link rel="canonical" href="https://nastycoder-prog.github.io/agentguard-site/notes/prove-what-agent-did.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Your agent has credentials. Can you prove what it did?">
+  <meta property="og:description" content="AI agents often act with ambient credentials while logs show intent, not proof. A practical look at deny-by-default policy, governed execution and hash-chained audit for small teams.">
+  <meta property="og:url" content="https://nastycoder-prog.github.io/agentguard-site/notes/prove-what-agent-did.html">
+  <meta property="og:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/prove-what-agent-did.png">
+  <meta property="og:site_name" content="AgentGuard Field Notes">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Your agent has credentials. Can you prove what it did?">
+  <meta name="twitter:description" content="AI agents often act with ambient credentials while logs show intent, not proof. A practical look at deny-by-default policy, governed execution and hash-chained audit for small teams.">
+  <meta name="twitter:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/prove-what-agent-did.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap bar">
+      <a class="brand" href="../"><span class="mark">AG</span> AgentGuard <span class="slash">/</span> <span class="field">Field Notes</span></a>
+      <nav aria-label="Primary">
+        <a href="./">All notes</a>
+        <a href="../#how">How it works</a>
+        <a class="pill" href="../#pilot">Free Phase 1 pilot</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="article">
+      <header class="article-head wrap">
+        <p class="kicker">Permissions &amp; provenance</p>
+        <h1>Your agent has credentials. Can you prove what it did?</h1>
+        <p class="dek">Most agent stacks can tell you what the model said. Far fewer can show which action was authorized, what actually ran, and whether the record is intact.</p>
+        <div class="meta">
+          <span>21 Dec 2026</span><span aria-hidden="true">·</span><span>7 min read</span>
+          <span aria-hidden="true">·</span><span>AgentGuard Field Notes</span>
+        </div>
+      </header>
+      <div class="article-body wrap">
+<p>An AI agent with a tool is a small distributed system. The model proposes an action; a runtime
+turns that proposal into an API call; some external system changes state. Most teams can log the
+first part. Far fewer can answer the questions that matter after something goes wrong:</p>
+<ul>
+  <li>Which credential acted, and was it allowed to?</li>
+  <li>Which policy matched — and which one denied?</li>
+  <li>Did the write happen, fail halfway, or get replayed by a retry?</li>
+  <li>Is the audit record still the one that was written?</li>
+</ul>
+
+<p>Those are not model-quality questions. They are access-control and evidence questions. The
+OWASP <a href="https://genai.owasp.org/llmrisk/llm062025-excessive-agency/">LLM06:2025 Excessive
+Agency</a> entry names excessive functionality, excessive permissions and excessive autonomy as
+the root causes, and recommends least privilege, approval for high-impact actions and
+<em>complete mediation in downstream systems</em> rather than trusting the model to behave.</p>
+
+<p>That last phrase is the useful design constraint. If the only thing between an agent and a
+write API is a prompt instruction, you have a suggestion, not a control.</p>
+
+<h2>The three gaps in a typical agent stack</h2>
+
+<h3>1. Ambient credentials</h3>
+<p>The quickest way to make an agent useful is to hand it a service token and let it call tools
+directly. That token usually has more scope than the task needs, lives longer than the task, and
+is shared across runs. Revoking it breaks unrelated workflows. Scoping it means building
+authorization per tool by hand.</p>
+<p>Survey data points in the same direction. A July 2026 1Password survey of 1,000 US IT and
+security professionals and developers reported that 40% of developers grant agents persistent
+access that is not revoked when a task ends. Treat vendor-run surveys as directional, but the
+operational pattern is familiar: convenience wins until a review asks who can revoke what.</p>
+
+<h3>2. Opaque decisions</h3>
+<p>When an agent is blocked, the failure often arrives as a generic 403, a stack trace, or a tool
+error with no policy identity attached. The developer cannot tell whether the action was denied
+by policy, the credential was revoked, or the tool itself failed. Each case needs a different
+response.</p>
+
+<h3>3. Logs are not evidence</h3>
+<p>Application logs are operational telemetry. They get sampled, rotated, rewritten, or shipped
+without integrity linkage. Even a complete log line usually records what your code chose to
+print, not a cryptographic commitment to the decision and its side effect. An engineer may
+reconstruct a story from logs; that is not the same as being able to verify that the record was
+not edited afterwards.</p>
+
+<h2>What “on the record” means in AgentGuard M1</h2>
+
+<p>AgentGuard is a self-hosted HTTP gateway that sits between an agent and a small set of
+allowlisted actions. M1 is deliberately narrow: it registers two example tools,
+<code>docs.read</code> and <code>docs.write</code>, backed by a tenant-scoped SQLite database.
+It is an evaluation build, not a production platform. The architecture is still worth
+understanding because the pieces reinforce each other.</p>
+
+<h3>Revocable, per-agent credentials</h3>
+<p>An admin registers an agent and receives a credential in the form
+<code>agk_&lt;key_id&gt;_&lt;secret&gt;</code>. The plaintext secret is returned once and never
+stored; only an HMAC-SHA256 digest keyed with a server-side pepper is kept. Credentials can be
+rotated or revoked, and revocation takes effect on the next request because nothing caches
+authorization state. Suspending or revoking an agent is a separate lifecycle action.</p>
+
+<h3>Explicit policy evaluated before execution</h3>
+<p>AgentGuard denies by default. An action needs a matching active <code>allow</code> policy;
+any matching <code>deny</code> policy wins regardless of order. Policies are immutable versions:
+creating a policy with an existing name disables the previous version and appends a new one
+rather than editing history in place. Matching is intentionally simple — only <code>*</code>
+is a wildcard, and other regex-like characters are escaped — so a reviewer can reason about
+what a rule will match. A <code>time_window</code> constraint is supported in M1; unknown
+constraint shapes fail closed.</p>
+
+<p>The <code>/v1/authorize</code> endpoint evaluates policy with no side effect. That is useful
+for preflight checks and for debugging a denial. The actual write path is
+<code>/v1/execute</code>.</p>
+
+<h3>Decision, execution and audit event commit together</h3>
+<p>This is the part that distinguishes a governed call from a wrapper that calls an API and then
+logs something afterwards. On <code>/v1/execute</code>, AgentGuard evaluates policy, runs the
+tool adapter inside a database savepoint if allowed, writes the execution row and appends the
+audit event in the same transaction. If the adapter raises unexpectedly, its writes roll back
+and the failure is recorded rather than silently leaving partial state. A policy denial returns
+<code>403 POLICY_DENIED</code> with structured details and writes no document.</p>
+
+<pre><code>POST /v1/execute
+Authorization: Bearer $AGENT_KEY
+Idempotency-Key: invoice-42-write-1
+Content-Type: application/json
+
+{"tool":"docs.write","resource":"docs/invoice-42",
+ "input":{"content":"invoice 42: paid"}}</code></pre>
+
+<p>A successful call returns the agent-facing result plus a <code>request_id</code> that ties the
+decision, execution and audit event together. Errors use <code>application/problem+json</code>
+with a stable machine-readable <code>code</code>, a one-line <code>fix</code>, and a
+<code>recovery</code> object. A human can read it; a runtime can branch on it.</p>
+
+<h2>What the audit chain actually checks</h2>
+
+<p>Each tenant has an append-only audit chain. Every event stores the canonical payload bytes,
+the previous event hash and the new event hash, computed as SHA-256 over the previous hash
+concatenated with the canonical payload. An admin can call <code>/v1/audit/verify</code>, which
+re-hashes the stored canonical payloads from the genesis event up to a captured head sequence
+and returns <code>{"ok": true, "checked": N, "chain_version": 1}</code> when intact, or
+<code>409 AUDIT_CHAIN_BROKEN</code> with the first bad sequence when it is not.</p>
+
+<p>That detects row edits, deletions and forks inside the chain. It does <strong>not</strong>
+make the log tamper-proof. Three limits are explicit in M1:</p>
+<ul>
+  <li>Truncating a suffix leaves a shorter chain that still verifies.</li>
+  <li>An attacker who can rewrite the whole database and recompute every hash is not detected
+    because there is no external anchor yet.</li>
+  <li>The claim is tamper-evident, not tamper-proof storage. External anchoring is planned for
+    M2 and is not present in M1.</li>
+</ul>
+
+<div class="callout amber">
+  <h3>If you take one thing away</h3>
+  <p>Put authorization before the side effect, put the audit record in the same transaction as
+  the side effect, and state plainly what your integrity check cannot detect. That is more
+  useful to a reviewer than a dashboard full of logs.</p>
+</div>
+
+<h2>Where this fits — and where it doesn’t</h2>
+
+<p>AgentGuard M1 is built for one internal, non-production workflow during a free 30-day Phase 1
+evaluation. It is single-tenant, single-writer SQLite, requires TLS in deployment, has no
+approvals, no MCP surface, no SSO and no independent audit. Those are published limits, not
+footnotes. If a workflow needs multi-worker scale, third-party attestation or MCP proxying today,
+M1 is the wrong tool.</p>
+
+<p>If you are about to give an agent write access and you want to test a small, self-hosted
+control point with your own reviewer eyes on it, read the <a href="../#pilot">pilot details</a>
+and tell us what your workflow actually needs.</p>
+      </div>
+    </article>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-cta">
+        <div>
+          <p class="kicker">Phase 1 · Free pilot programme</p>
+          <h2>Put your agent’s next action on the record.</h2>
+          <p>AgentGuard M1 is an early evaluation build. M1 is not independently audited, is
+            single-tenant SQLite with no external audit anchor, and ships only the
+            <code>docs.read</code> and <code>docs.write</code> example actions. Read the known limits
+            before applying.</p>
+        </div>
+        <div class="footer-actions">
+          <a class="btn primary" href="../#pilot">Apply for the free pilot</a>
+          <a class="btn ghost" href="./">Read more field notes</a>
+        </div>
+      </div>
+      <div class="footer-meta">
+        <span>© 2026 AgentGuard. Proprietary evaluation software. No source-code grant.</span>
+        <span><a href="../">Home</a> · <a href="./">Field Notes</a> · <a href="mailto:awkencontact@gmail.com">Contact the pilot inbox</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

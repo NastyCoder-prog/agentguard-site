@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MCP security checklist for small teams — AgentGuard Field Notes</title>
+  <meta name="description" content="A plain-language checklist for MCP security based on the official MCP security best practices: confused deputy, token passthrough, SSRF, session handling, local server compromise and least privilege.">
+  <link rel="canonical" href="https://nastycoder-prog.github.io/agentguard-site/notes/mcp-security-small-teams.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="MCP security for small teams: five controls">
+  <meta property="og:description" content="A plain-language checklist for MCP security based on the official MCP security best practices: confused deputy, token passthrough, SSRF, session handling, local server compromise and least privilege.">
+  <meta property="og:url" content="https://nastycoder-prog.github.io/agentguard-site/notes/mcp-security-small-teams.html">
+  <meta property="og:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/mcp-security-small-teams.png">
+  <meta property="og:site_name" content="AgentGuard Field Notes">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="MCP security for small teams: five controls">
+  <meta name="twitter:description" content="A plain-language checklist for MCP security based on the official MCP security best practices: confused deputy, token passthrough, SSRF, session handling, local server compromise and least privilege.">
+  <meta name="twitter:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/mcp-security-small-teams.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap bar">
+      <a class="brand" href="../"><span class="mark">AG</span> AgentGuard <span class="slash">/</span> <span class="field">Field Notes</span></a>
+      <nav aria-label="Primary">
+        <a href="./">All notes</a>
+        <a href="../#how">How it works</a>
+        <a class="pill" href="../#pilot">Free Phase 1 pilot</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="article">
+      <header class="article-head wrap">
+        <p class="kicker">MCP &amp; tool access</p>
+        <h1>MCP security for small teams: five controls from the official guidance</h1>
+        <p class="dek">Before you connect another tool server, read the MCP specification’s own threat list. These five controls cover the mistakes that show up first.</p>
+        <div class="meta">
+          <span>21 Dec 2026</span><span aria-hidden="true">·</span><span>8 min read</span>
+          <span aria-hidden="true">·</span><span>AgentGuard Field Notes</span>
+        </div>
+      </header>
+      <div class="article-body wrap">
+<p>MCP has made it easy to give an agent tools. It has not made it easy to give an agent the
+<em>right</em> authority. The Model Context Protocol’s own
+<a href="https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices">Security
+Best Practices</a> document is a good starting point because it names concrete attack flows
+instead of speaking in generalities. This note turns five of those flows into questions a small
+engineering team can answer before connecting another server.</p>
+
+<div class="callout amber">
+  <h3>Scope note</h3>
+  <p>AgentGuard M1 does <strong>not</strong> implement MCP or act as an MCP gateway. This is a
+  vendor-neutral checklist drawn from the MCP specification itself. It reflects what we would
+  want a team to understand before handing any agent write access to tools — and it is a
+  roadmap input for what AgentGuard may support later, not a current capability.</p>
+</div>
+
+<h2>1. Confused deputy: who is actually consenting?</h2>
+<p>The MCP guidance describes a proxy MCP server that connects to a third-party API using its
+own OAuth client. If the proxy uses a static client ID and accepts consent cookies from a prior
+flow, an attacker can craft an authorization request that makes the proxy obtain an
+authorization code for the victim without proper consent. The proxy is the “deputy,” and it has
+more authority than the person on whose behalf it is acting.</p>
+
+<p><strong>Controls to ask about:</strong></p>
+<ul>
+  <li>Does the proxy keep per-client consent rather than one shared “approved” cookie?</li>
+  <li>Are authorization requests bound to a transaction with a <code>state</code> value and
+    validated redirect URIs?</li>
+  <li>Can an attacker reuse a previous consent flow or trick a user into approving a
+    different client?</li>
+</ul>
+
+<h2>2. Token passthrough: is the token issued for this audience?</h2>
+<p>Token passthrough is the anti-pattern where an MCP server accepts tokens from a client
+without verifying they were issued for that server, then forwards them downstream. The spec is
+blunt: servers <strong>MUST NOT</strong> accept tokens that were not explicitly issued for the
+MCP server.</p>
+
+<p>Why it matters: if a client can obtain a token that works directly at the downstream API,
+the MCP server’s validation, rate limiting and audit attribution can be bypassed. Downstream
+logs may show requests that appear to come from somewhere else, and the gateway cannot reliably
+tell clients apart.</p>
+
+<p><strong>Controls to ask about:</strong></p>
+<ul>
+  <li>Does every token have an audience bound to the exact server that accepts it?</li>
+  <li>Does the server reject tokens minted for another service?</li>
+  <li>Are downstream credentials held by the gateway/service rather than passed through from
+    the agent?</li>
+</ul>
+
+<h2>3. SSRF in OAuth metadata discovery: can a server point your client inward?</h2>
+<p>MCP clients fetch OAuth metadata from URLs supplied through the authorization flow. A
+malicious server can populate those URLs with internal addresses — private IP ranges, cloud
+metadata endpoints such as <code>169.254.169.254</code>, or localhost services — and induce the
+client to make requests to destinations it should never reach. The spec also calls out risks in
+fetching client metadata URLs from authorization servers.</p>
+
+<p><strong>Controls to ask about:</strong></p>
+<ul>
+  <li>Does the client require HTTPS for OAuth URLs (with an explicit development exception)?</li>
+  <li>Does it block private, loopback and link-local IP ranges, and resolve/validate
+    destinations before fetching?</li>
+  <li>Is there a clear network egress policy so even a successful request cannot reach cloud
+    metadata or internal admin services?</li>
+</ul>
+
+<h2>4. Sessions and local servers are part of your trust boundary</h2>
+<p>Two related failure modes deserve design attention:</p>
+<ul>
+  <li><strong>Session hijacking.</strong> If a session ID is predictable or not bound to the
+    authenticated user, another party may be able to take over a live session. The spec warns
+    against using sessions as authentication and recommends non-deterministic IDs, binding
+    sessions to users and verifying authorization on every request.</li>
+  <li><strong>Local MCP server compromise.</strong> A malicious or compromised server running
+    on a developer’s machine may access local files, environment variables or credentials.
+    Running it with the developer’s full privileges turns a tool supply-chain problem into a
+    host compromise. Use least privilege, sandboxing/containers, explicit trust decisions, and
+    keep long-lived secrets away from tools that do not need them.</li>
+</ul>
+
+<p>Prompt injection belongs in this list too: untrusted content read by an agent can try to
+steer tool calls. The MCP guidance notes that models cannot be trusted to provide security
+boundaries; sessions, authorization and tool access should not depend on the model choosing
+correctly.</p>
+
+<h2>5. Minimize scopes up front</h2>
+<p>Broad scopes such as <code>files:*</code>, <code>db:*</code> or <code>admin:*</code> granted
+at first connection create a large blast radius that is hard to revoke or audit. The spec’s
+scope-minimization section recommends requesting only the scopes a given operation needs,
+using the most narrowly scoped tokens available, and handling authorization failures by
+requesting additional scope only when required.</p>
+
+<p><strong>Practical test:</strong> for each tool call, can you write down the exact action and
+resource it needs? If the answer is “the whole account,” the permission model is too broad.</p>
+
+<h2>The pattern behind all five</h2>
+<p>Every control above moves trust away from the model’s judgment and into infrastructure:
+audience-bound tokens, per-client consent, network restrictions, session validation and
+least-privilege scopes. That is also the design principle behind AgentGuard M1, even though M1
+currently governs its own two example actions rather than MCP servers. M1 puts an explicit
+allow policy, a revocable credential and a transaction-coupled audit event in front of
+<code>docs.read</code> and <code>docs.write</code>; it does not yet speak MCP, and the
+roadmap for a broader tool adapter surface is separate from this checklist.</p>
+
+<h2>A short pre-flight checklist</h2>
+<ol>
+  <li>List every MCP server and tool the agent can reach, including local stdio servers.</li>
+  <li>For each, write the identity it uses, the token audience and its maximum scope.</li>
+  <li>Confirm your client validates OAuth endpoints, redirect URIs and state, and blocks
+    internal destinations.</li>
+  <li>Confirm sessions are random, user-bound and re-authorize on each request.</li>
+  <li>Decide what happens when authorization is uncertain: refuse, do not guess.</li>
+  <li>Log decisions and tool calls with enough identity to reconstruct them — and protect the
+    integrity of that record.</li>
+</ol>
+
+<p>The official guidance is short and worth reading in full:
+<a href="https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices">MCP
+Security Best Practices</a>. For the broader agentic threat model, see the
+<a href="https://genai.owasp.org/top-10-for-agentic-applications-2026/">OWASP Top 10 for
+Agentic Applications 2026</a>.</p>
+
+<p>AgentGuard M1 is running a <a href="../#pilot">free, limited 30-day pilot</a> for small teams
+that want to test explicit policy and verifiable local audit on one non-production workflow —
+and tell us which adapter or MCP controls should come next.</p>
+      </div>
+    </article>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-cta">
+        <div>
+          <p class="kicker">Phase 1 · Free pilot programme</p>
+          <h2>Put your agent’s next action on the record.</h2>
+          <p>AgentGuard M1 is an early evaluation build. M1 is not independently audited, is
+            single-tenant SQLite with no external audit anchor, and ships only the
+            <code>docs.read</code> and <code>docs.write</code> example actions. Read the known limits
+            before applying.</p>
+        </div>
+        <div class="footer-actions">
+          <a class="btn primary" href="../#pilot">Apply for the free pilot</a>
+          <a class="btn ghost" href="./">Read more field notes</a>
+        </div>
+      </div>
+      <div class="footer-meta">
+        <span>© 2026 AgentGuard. Proprietary evaluation software. No source-code grant.</span>
+        <span><a href="../">Home</a> · <a href="./">Field Notes</a> · <a href="mailto:awkencontact@gmail.com">Contact the pilot inbox</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What a hash-chained audit log proves (and what it doesn&#x27;t) — AgentGuard Field Notes</title>
+  <meta name="description" content="A technical walkthrough of hash-chained audit logs: canonical payloads, prev-hash linkage, verification, truncation and DB-rewrite limits, and why external anchoring belongs in the roadmap.">
+  <link rel="canonical" href="https://nastycoder-prog.github.io/agentguard-site/notes/hash-chained-audit-trail-limits.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="What a hash-chained audit log proves — and what it doesn&#x27;t">
+  <meta property="og:description" content="A technical walkthrough of hash-chained audit logs: canonical payloads, prev-hash linkage, verification, truncation and DB-rewrite limits, and why external anchoring belongs in the roadmap.">
+  <meta property="og:url" content="https://nastycoder-prog.github.io/agentguard-site/notes/hash-chained-audit-trail-limits.html">
+  <meta property="og:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/hash-chained-audit-trail-limits.png">
+  <meta property="og:site_name" content="AgentGuard Field Notes">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="What a hash-chained audit log proves — and what it doesn&#x27;t">
+  <meta name="twitter:description" content="A technical walkthrough of hash-chained audit logs: canonical payloads, prev-hash linkage, verification, truncation and DB-rewrite limits, and why external anchoring belongs in the roadmap.">
+  <meta name="twitter:image" content="https://nastycoder-prog.github.io/agentguard-site/assets/og/hash-chained-audit-trail-limits.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="wrap bar">
+      <a class="brand" href="../"><span class="mark">AG</span> AgentGuard <span class="slash">/</span> <span class="field">Field Notes</span></a>
+      <nav aria-label="Primary">
+        <a href="./">All notes</a>
+        <a href="../#how">How it works</a>
+        <a class="pill" href="../#pilot">Free Phase 1 pilot</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="article">
+      <header class="article-head wrap">
+        <p class="kicker">Audit integrity</p>
+        <h1>What a hash-chained audit log proves — and what it doesn’t</h1>
+        <p class="dek">A hash chain can detect edits and forks that happen inside your database. It is not a magical guarantee against a compromised host, a deleted suffix or a full rewrite.</p>
+        <div class="meta">
+          <span>21 Dec 2026</span><span aria-hidden="true">·</span><span>8 min read</span>
+          <span aria-hidden="true">·</span><span>AgentGuard Field Notes</span>
+        </div>
+      </header>
+      <div class="article-body wrap">
+<p>“Tamper-evident audit log” is one of those phrases that sounds stronger than it is. A hash
+chain is a genuinely useful integrity primitive, but it answers a narrower question than most
+people assume. This note walks through how AgentGuard M1 builds and verifies its per-tenant
+audit chain, then states exactly which attacks it detects and which it does not.</p>
+
+<h2>The construction</h2>
+
+<p>Each tenant has an append-only <code>audit_events</code> table. Every event stores:</p>
+<ul>
+  <li>the previous event’s hash, <code>prev_hash</code>;</li>
+  <li>the exact canonical payload bytes that were hashed;</li>
+  <li>the event hash, <code>event_hash</code>.</li>
+</ul>
+
+<p>The hash is a plain SHA-256 over the previous hash concatenated with the canonical payload:</p>
+
+<pre><code>event_hash = SHA-256(prev_hash || payload_canonical)
+
+genesis: prev_hash = "0" * 64
+payload_canonical = UTF-8, NFC-normalized, sorted keys,
+                    compact JSON, floats rejected</code></pre>
+
+<p>Storing the canonical payload string is deliberate. Verification does not deserialize the row
+and re-serialize it. It re-hashes the stored bytes. JSON serialization can vary across locale,
+key order or encoder version; hashing stored canonical bytes removes that ambiguity.</p>
+
+<p>Two writes cannot quietly fork the chain. The application serializes appends per tenant with
+an in-process lock, and the schema has a uniqueness constraint on
+<code>(tenant_id, prev_hash)</code>. If a second writer tried to build on the same predecessor,
+the database would reject it rather than committing two children. M1 refuses to start with more
+than one worker because that lock is process-local — a real limitation, not a feature.</p>
+
+<h2>What verification actually does</h2>
+
+<p>The admin-only verification endpoint walks the chain from sequence 1. It first captures the
+tenant’s current head sequence, then pages through events at 1,000 rows per page, stopping at
+that captured head so a concurrent append does not cause a false failure. For each event it
+checks that the stored <code>prev_hash</code> equals the previous event’s hash, recomputes
+<code>SHA-256(prev_hash || payload_canonical)</code>, and compares it with the stored
+<code>event_hash</code>.</p>
+
+<p>If everything matches, the response is:</p>
+
+<pre><code>200 {"ok": true, "checked": 17, "chain_version": 1}</code></pre>
+
+<p>If it does not:</p>
+
+<pre><code>409 AUDIT_CHAIN_BROKEN
+context: {"checked": 2, "first_bad_seq": 3, "chain_version": 1}</code></pre>
+
+<p>A broken chain means someone changed a payload, edited a hash, deleted a middle row, reordered
+rows or inserted a fork. Because each hash commits to the previous hash, editing event 3 requires
+rewriting event 4 and every event after it; a single stale hash breaks verification at the first
+affected sequence.</p>
+
+<h2>What it does not prove</h2>
+
+<div class="callout red">
+  <h3>Three limits worth saying out loud</h3>
+  <ul>
+    <li><strong>Truncation is invisible.</strong> Delete the last few events, and the remaining
+    prefix still verifies. The log is shorter; the chain has no memory of what used to follow
+    the new head.</li>
+    <li><strong>A full rewrite is invisible.</strong> Anyone who can rewrite every event row
+    <em>and</em> recompute every hash produces a self-consistent chain. Hashing detects edits
+    that leave stale commitments; it does not establish that the newest chain is the one that
+    really existed.</li>
+    <li><strong>Database-level changes are the threat model.</strong> A compromised host or
+    storage layer is not prevented. At-rest protection is your encrypted volume and filesystem
+    controls, not the hash chain.</li>
+  </ul>
+</div>
+
+<p>These are inherent to an unanchored hash chain. They are not bugs to paper over with marketing
+language. M1’s claim is narrow: <em>given the stored chain, verification detects edits,
+deletions and forks made to rows within it.</em> It detects tampering; it does not make storage
+tamper-proof.</p>
+
+<h2>What external anchoring adds — and why it is M2</h2>
+
+<p>The standard way to detect truncation and full rewrites is to publish a commitment to the
+current head outside the database. A daily Merkle root written to object storage with immutable
+retention, or to a transparency log, gives you a value the database owner cannot silently
+change. Verification then compares the locally recomputed root at a given sequence against the
+external checkpoint. If the head moved backwards or a suffix disappeared, the checkpoint
+mismatch is visible.</p>
+
+<p>Anchoring is not magic either. You still need to define publication frequency, retention,
+who can write the anchor, and how you handle disagreement between the local chain and the
+external checkpoint. It is a separate system with its own operational failures. That is why it
+is documented as an M2 roadmap item and not claimed in M1.</p>
+
+<h2>Why tie the audit event to the action at all?</h2>
+
+<p>Hash integrity is less interesting if the audit event can be written even when the action
+fails, or written after the action in a separate transaction that might never commit. In
+AgentGuard M1, the allow decision, tool execution under a savepoint, execution row,
+idempotency result and audit event commit together. If the tool adapter fails, its partial
+writes roll back and a failure event is recorded. If policy denies, the response says
+<code>403 POLICY_DENIED</code> and no document write occurs.</p>
+
+<p>That coupling makes the chain a record of what actually ran inside the gateway, not just what
+the application remembered to log. It is still limited by the database boundary above. For one
+non-production workflow with a reviewer who wants to inspect a small verifiable trail, it is a
+concrete starting point.</p>
+
+<h2>A practical checklist for any audit claim</h2>
+
+<ol>
+  <li><strong>Ask what is hashed.</strong> Stored canonical bytes, or a re-serialized object?</li>
+  <li><strong>Ask what a failure looks like.</strong> Is there a first bad sequence and a
+    verification command, or just “logs are immutable” in a README?</li>
+  <li><strong>Ask about truncation.</strong> What stops someone deleting the last N rows?</li>
+  <li><strong>Ask about full rewrites.</strong> Where is the external commitment?</li>
+  <li><strong>Ask about coupling.</strong> Does the audit record share a transaction with the
+    side effect, or does a background logger reconstruct it later?</li>
+  <li><strong>Ask what the product refuses to do.</strong> A published limits section is a
+    better trust signal than a page of superlatives.</li>
+</ol>
+
+<p>AgentGuard M1 is a free 30-day evaluation build with all six answers documented. If your
+security reviewer wants to test the verification path against a tiny real workflow,
+the <a href="../#pilot">Phase 1 pilot details are here</a>.</p>
+      </div>
+    </article>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-cta">
+        <div>
+          <p class="kicker">Phase 1 · Free pilot programme</p>
+          <h2>Put your agent’s next action on the record.</h2>
+          <p>AgentGuard M1 is an early evaluation build. M1 is not independently audited, is
+            single-tenant SQLite with no external audit anchor, and ships only the
+            <code>docs.read</code> and <code>docs.write</code> example actions. Read the known limits
+            before applying.</p>
+        </div>
+        <div class="footer-actions">
+          <a class="btn primary" href="../#pilot">Apply for the free pilot</a>
+          <a class="btn ghost" href="./">Read more field notes</a>
+        </div>
+      </div>
+      <div class="footer-meta">
+        <span>© 2026 AgentGuard. Proprietary evaluation software. No source-code grant.</span>
+        <span><a href="../">Home</a> · <a href="./">Field Notes</a> · <a href="mailto:awkencontact@gmail.com">Contact the pilot inbox</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
