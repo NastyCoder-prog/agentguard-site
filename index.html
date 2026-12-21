@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentGuard — Governed agent execution with verifiable provenance</title>
+  <meta name="description" content="Every autonomous agent action checked against an explicit allow policy, executed inside a gateway, and written to a tamper-evident audit chain. Free M1 pilot programme.">
+  <meta property="og:title" content="AgentGuard — Put every agent action on the record">
+  <meta property="og:description" content="A control point between autonomous agents and the systems they touch. Deny by default. Tamper-evident audit chain. Free M1 pilot.">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top"><span class="brand-mark">AG</span> AgentGuard</a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#pilot">Free pilot</a>
+        <a href="#faq">FAQ</a>
+        <a class="button small primary" data-pilot href="#pilot">Apply for pilot</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Free M1 pilot programme · Phase 1</p>
+        <h1>Your agents act. <em>Now there's a record.</em></h1>
+        <div class="hero-grid">
+          <div>
+            <p class="lede">AgentGuard is the control point between autonomous agents and the systems
+              they touch. Every agent gets a revocable credential instead of ambient access. Every action
+              is checked against an explicit allow policy, executed inside the gateway, and written to a
+              tamper-evident hash chain — in the same transaction as its side effect.</p>
+            <div class="cta-row">
+              <a class="button primary" data-pilot href="#pilot">Apply for the free pilot</a>
+              <a class="button ghost" href="pilot.html">Read the pilot terms</a>
+            </div>
+            <div class="proof">
+              <span>Deny by default</span>
+              <span>Hash-chained audit trail</span>
+              <span>Revocable credentials</span>
+              <span>Free during Phase 1</span>
+            </div>
+          </div>
+          <div class="terminal" aria-label="Terminal example">
+            <div class="terminal-bar">
+              <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+              <span style="margin-left:8px">agentguard — live decision</span>
+            </div>
+            <pre><span class="t-dim">$</span> curl -s -X POST $BASE/v1/execute \
+    -H "Authorization: Bearer $AGENT_KEY" \
+    -H "Idempotency-Key: invoice-42-1" \
+    -d '{"tool":"docs.write","resource":"docs/invoice-42",
+         "input":{"content":"invoice 42: paid"}}'
+
+<span class="t-lime">200</span> {"request_id":"req_01MAB7...",
+     "status":"succeeded",
+     "decision":"ALLOW","policy_version":1}
+
+<span class="t-dim"># audit chain, every decision:</span>
+<span class="t-dim">$</span> curl -s $BASE/v1/audit/verify \
+    -H "X-Admin-Token: $ADMIN"
+{"ok":true,"checked":17,"chain_version":1}
+
+<span class="t-coral">✗</span> <span class="t-dim">any action with no allow policy:</span>
+<span class="t-coral">403</span> {"code":"POLICY_DENIED",
+     "recovery":{"retry":"ask_human","side_effects":"none"}}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="problem">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">The gap</p>
+          <h2>Agents have credentials. Almost nobody has proof of what they did.</h2>
+          <p class="lede">You gave an autonomous agent a token so it could finish a task. Now the token
+            can touch everything, nobody can explain a denial, and there is no trustworthy list of what
+            it actually changed. Logs are greppable; they are not evidence.</p>
+        </div>
+        <div class="problem-grid">
+          <div class="card">
+            <div class="num">01 / Ambient access</div>
+            <h3>One token, every tool</h3>
+            <p>An agent with a raw API key can call any endpoint. Revoking it means breaking every
+              workflow; scoping it means hand-rolling authorization per tool.</p>
+          </div>
+          <div class="card">
+            <div class="num">02 / Silent denials</div>
+            <h3>Why did it stop?</h3>
+            <p>Policy failures show up as red stack traces or, worse, a 404. Support and security
+              cannot tell what was attempted, under which rule, or by whom.</p>
+          </div>
+          <div class="card">
+            <div class="num">03 / Logs you can't trust</div>
+            <h3>Edits leave no trace</h3>
+            <p>Application logs can be rewritten or rotated away. After an incident, "the log says so"
+              is not the same as "we can prove nothing was changed after the fact."</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2>One gateway. One transaction. One chain.</h2>
+          <p class="lede">Route agent actions through AgentGuard instead of giving agents direct access.
+            Policies are explicit grants; anything not granted is denied.</p>
+        </div>
+        <div class="steps">
+          <div class="step">
+            <div class="step-index">1</div>
+            <div>
+              <h3>Register the agent, issue a credential</h3>
+              <p>An admin creates the agent and receives a one-time secret
+                (<code>agk_&lt;key_id&gt;_&lt;secret&gt;</code>). Only an HMAC digest is stored. Rotate,
+                expire, suspend or revoke from the admin API — effective on the next request.</p>
+            </div>
+          </div>
+          <div class="step">
+            <div class="step-index">2</div>
+            <div>
+              <h3>Write an explicit allow policy</h3>
+              <p>Match agent, resource glob and action, with optional constraints such as a time
+                window. Any matching deny wins. No matching allow means <code>POLICY_DENIED</code> —
+                and nothing is written.</p>
+            </div>
+          </div>
+          <div class="step">
+            <div class="step-index">3</div>
+            <div>
+              <h3>Send actions to <code>/v1/execute</code></h3>
+              <p>AgentGuard evaluates the policy, runs the tool in a savepoint, records the execution,
+                and appends an audit event — all in one database transaction. Failures leave no partial
+                side effects.</p>
+            </div>
+          </div>
+          <div class="step">
+            <div class="step-index">4</div>
+            <div>
+              <h3>Verify provenance any time</h3>
+              <p><code>GET /v1/audit/verify</code> re-hashes the tenant chain and returns
+                <code>{"ok": true, "checked": N}</code>. An edit or deletion returns
+                <code>409 AUDIT_CHAIN_BROKEN</code> with the first bad sequence number.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">What's in the box</p>
+          <h2>Small surface. Hard guarantees.</h2>
+          <p class="lede">M1 is deliberately narrow: the parts an agent governance product is worthless
+            without. These behaviours are covered by the project's automated tests; M1 has not yet been
+            independently audited. Known limits are published in <code>SECURITY.md</code>.</p>
+        </div>
+        <div class="features">
+          <div class="feature">
+            <h3>Deny by default</h3>
+            <p>Explicit allow policies only. Deny overrides allow regardless of order. Globs escape
+              regex metacharacters; unknown constraints fail closed.</p>
+          </div>
+          <div class="feature">
+            <h3>Verifiable audit chain</h3>
+            <p>Per-tenant SHA-256 hash chain over canonical JSON. <code>payload_canonical</code> is
+              stored so verification re-hashes the exact bytes that were committed.</p>
+          </div>
+          <div class="feature">
+            <h3>Atomic executions</h3>
+            <p>Tool call, execution row and audit event commit together. A tool failure rolls back its
+              writes and still records <code>execution.failed</code>.</p>
+          </div>
+          <div class="feature">
+            <h3>Idempotency built in</h3>
+            <p><code>Idempotency-Key</code> replays return the exact original status, body and
+              <code>request_id</code>. Same key, different body → <code>409</code>.</p>
+          </div>
+          <div class="feature">
+            <h3>Credential hygiene</h3>
+            <p>Secrets are shown once and stored only as peppered HMACs. Tokens and document content
+              never appear in logs.</p>
+          </div>
+          <div class="feature">
+            <h3>Machines and humans can read errors</h3>
+            <p>Every failure is <code>application/problem+json</code> with a stable <code>code</code>,
+              a one-line <code>fix</code>, recovery hints and the matching <code>request_id</code>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pilot">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Phase 1 · Free Pilot Programme</p>
+          <h2>Free controlled evaluations while we learn what actually helps.</h2>
+          <p class="lede">We are offering a small number of free, time-limited evaluations to real
+            developers. The goal is feedback, bug reports, and evidence of value — not revenue. Paid
+            plans come later in Phase 2; pilot participants are never auto-enrolled.</p>
+        </div>
+        <div class="problem-grid">
+          <div class="card">
+            <div class="num">What you get</div>
+            <h3>A 30-day evaluation</h3>
+            <p>An evaluation license for one internal, non-production workflow; deployment
+              instructions and the demo script; access to the admin and agent APIs; and a shared
+              written feedback channel. Support is best-effort and limited — not unlimited.</p>
+          </div>
+          <div class="card">
+            <div class="num">What we ask</div>
+            <h3>Real usage and honest feedback</h3>
+            <p>Try one real agent workflow, tell us where setup or policy design hurt, report bugs
+              you hit, and tell us whether it was worth it. We will only quote or name you publicly
+              with your written permission.</p>
+          </div>
+          <div class="card">
+            <div class="num">What this is not</div>
+            <h3>Not a production promise</h3>
+            <p>No SLA, no enterprise-grade guarantee, no independent audit yet. Single-replica SQLite
+              only. The evaluation license is time-limited, does not include source code, and does not
+              permit redistribution or production deployment.</p>
+          </div>
+        </div>
+        <ol class="rules" aria-label="Pilot rules">
+          <li><strong>Free is not unlimited support.</strong> Feedback and setup questions are handled
+            on a best-effort, written basis with no response-time commitment.</li>
+          <li><strong>No unvalidated guarantees.</strong> We will not claim enterprise readiness or
+            independent security validation before it exists.</li>
+          <li><strong>Proprietary source stays closed.</strong> The pilot is a license to use the
+            evaluation build, not a source-code grant.</li>
+          <li><strong>The evaluation license is explicit.</strong> 30 days, internal non-production
+            evaluation only, no redistribution — see <a href="pilot.html">pilot terms</a>.</li>
+          <li><strong>Permission first.</strong> No customer name, quote, or testimonial is used
+            publicly without written permission.</li>
+        </ol>
+        <div class="cta-row" style="margin-top:28px">
+          <a class="button primary" data-pilot href="#pilot">Apply for the free pilot</a>
+          <a class="button ghost" href="pilot.html">Read pilot terms</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Compared to the DIY stack</p>
+          <h2>What you'd otherwise assemble from logs, proxies and hope.</h2>
+        </div>
+        <div class="compare-wrap">
+          <table class="compare">
+            <thead>
+              <tr><th>Need</th><th>AgentGuard M1</th><th>DIY logs + proxy</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Default-deny policy per agent</td><td class="yes">Yes, explicit allow/deny with globs</td><td class="no">Hand-rolled per service</td></tr>
+              <tr><td>Tamper detection on the audit trail</td><td class="yes">SHA-256 hash chain + verify endpoint</td><td class="no">Trust the log store</td></tr>
+              <tr><td>Atomic side effect + audit record</td><td class="yes">One transaction, savepoint rollback</td><td class="no">Best-effort logging</td></tr>
+              <tr><td>Idempotent retries</td><td class="yes">Stored replay with original request_id</td><td class="no">Per-service, if any</td></tr>
+              <tr><td>Revocable, non-plaintext credentials</td><td class="yes">Peppered HMAC, expiry, rotation</td><td class="no">Raw API keys</td></tr>
+              <tr><td>Machine-readable errors</td><td class="yes">problem+json with stable codes</td><td class="no">Ad hoc</td></tr>
+              <tr><td>Deployment footprint</td><td class="yes">One container, one SQLite volume</td><td class="no">Several services to glue</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin-top:16px;font-size:13px">Known M1 limits are published in
+          <code>SECURITY.md</code>: single-writer SQLite, bearer-only auth, no external anchoring yet.
+          M1 is an evaluation build and has not been independently audited.</p>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">FAQ</p>
+          <h2>Questions a reviewer will ask.</h2>
+        </div>
+        <div class="faq">
+          <details open>
+            <summary>How do I join the free pilot, and does it cost anything?</summary>
+            <p>Email the pilot address with the agent workflow you want to try and your stack. If
+              accepted, we send the evaluation license and deployment checklist. Phase 1 is free — no
+              payment is collected and no card is required. Paid plans are planned for Phase 2 after
+              boards; nothing auto-charges.</p>
+          </details>
+          <details>
+            <summary>What support is included?</summary>
+            <p>Best-effort written feedback and setup guidance, with no SLA or response-time guarantee.
+              Free does not mean unlimited support: we focus on fixing product bugs and learning from
+              pilot feedback, not providing production operations or custom development.</p>
+          </details>
+          <details>
+            <summary>Is AgentGuard enterprise-ready or independently audited?</summary>
+            <p>No. M1 has automated tests (unit, integration, security, concurrency and contract) and
+              its limits are published in <code>SECURITY.md</code>, but it has not had an independent
+              third-party security audit. Do not deploy it in production or against sensitive data
+              without your own review.</p>
+          </details>
+          <details>
+            <summary>Where does it run?</summary>
+            <p>Inside infrastructure you control. Docker Compose is the default: one API container,
+              one named SQLite volume, <code>alembic upgrade head</code> on start. No outbound calls
+              from the gateway, no phone-home, no third-party data path.</p>
+          </details>
+          <details>
+            <summary>What happens when a policy doesn't match?</summary>
+            <p>The request is denied. Authorize returns <code>200</code> with
+              <code>"decision":"DENY"</code>; execute returns <code>403 POLICY_DENIED</code> with
+              <code>side_effects: "none"</code>, writes nothing to the protected resource, and records
+              an <code>execution.blocked</code> audit event. Any matching deny policy overrides every
+              allow.</p>
+          </details>
+          <details>
+            <summary>Can I see the source code?</summary>
+            <p>AgentGuard is proprietary. The evaluation license grants use of the evaluation build
+              for internal evaluation only; it does not include source code, redistribution rights, or
+              a production license. Those are commercial terms for Phase 2.</p>
+          </details>
+          <details>
+            <summary>Will you quote my feedback or company name?</summary>
+            <p>Only with your written permission. Pilot feedback stays private by default, and we
+              will ask before publishing any quote, case study, or testimonial.</p>
+          </details>
+          <details>
+            <summary>What about retries and duplicate writes?</summary>
+            <p>Send an <code>Idempotency-Key</code>. Replaying the same body returns the stored status,
+              body and original <code>request_id</code> with <code>Idempotent-Replay: true</code>.
+              Reusing the key with a different body returns <code>409 IDEMPOTENCY_CONFLICT</code>.</p>
+          </details>
+          <details>
+            <summary>Does this replace our orchestration framework or model?</summary>
+            <p>No. Keep your agent framework. AgentGuard replaces the ambient credential and the
+              "just call the API" step with a governed execute call and a provenance record. No
+              dashboards to learn in M1; you get curl, OpenAPI and an audited chain.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <div class="cta-band">
+          <div>
+            <h2>Put your agent's next action on the record.</h2>
+            <p>Phase 1 pilots are free and limited. Try one real workflow, tell us where it breaks,
+              and help shape what AgentGuard becomes next.</p>
+          </div>
+          <a class="button primary" data-pilot href="#pilot">Apply for the free pilot</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <div>© <span data-year>2026</span> AgentGuard. Proprietary software. Free evaluation license only.</div>
+      <div class="footer-links">
+        <a data-demo href="#pilot">Contact</a>
+        <a href="pilot.html">Pilot terms</a>
+        <a href="#pilot">Free pilot</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
