@@ -2,16 +2,1334 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AgentGuard — Governed agent execution with verifiable provenance</title>
   <meta name="description" content="Every autonomous agent action checked against an explicit allow policy, executed inside a gateway, and written to a tamper-evident audit chain. Free M1 pilot programme.">
   <meta property="og:title" content="AgentGuard — Put every agent action on the record">
   <meta property="og:description" content="A control point between autonomous agents and the systems they touch. Deny by default. Tamper-evident audit chain. Free M1 pilot.">
   <meta property="og:type" content="website">
-  <link rel="stylesheet" href="styles.css">
+
+  <!-- Google Fonts: Plus Jakarta Sans, Instrument Serif (italic), JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg: #060807;
+      --bg-elevated: #0c100e;
+      --panel: #111613;
+      --panel-hover: #151b18;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-strong: rgba(255, 255, 255, 0.14);
+      --line-lime: rgba(200, 245, 96, 0.35);
+      --ink: #f1f5ec;
+      --ink-soft: #c9d2c4;
+      --muted: #8f9a8c;
+      --lime: #c8f560;
+      --lime-soft: rgba(200, 245, 96, 0.12);
+      --lime-glow: rgba(200, 245, 96, 0.18);
+      --lime-ink: #0b0f04;
+      --coral: #ff7a59;
+      --coral-soft: rgba(255, 122, 89, 0.12);
+      --sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --serif: "Instrument Serif", Georgia, serif;
+      --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow-x: hidden;
+    }
+
+    /* Subtle noise texture overlay for depth */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 999;
+      opacity: 0.028;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    a { color: inherit; }
+    code, pre { font-family: var(--mono); }
+    button { font-family: inherit; }
+
+    /* Scroll progress bar */
+    .scroll-progress {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 2px;
+      width: 0%;
+      background: linear-gradient(90deg, var(--lime), #e3ff99);
+      box-shadow: 0 0 12px rgba(200, 245, 96, 0.7);
+      z-index: 100;
+      transition: width 60ms linear;
+    }
+
+    .wrap {
+      width: min(1160px, calc(100% - 48px));
+      margin: 0 auto;
+    }
+
+    .muted { color: var(--muted); }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--lime);
+      margin: 0 0 18px;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--lime);
+      box-shadow: 0 0 10px var(--lime);
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+    }
+
+    h1 {
+      font-size: clamp(46px, 7.2vw, 88px);
+      line-height: 0.96;
+      letter-spacing: -0.04em;
+    }
+
+    h2 {
+      font-size: clamp(32px, 4.4vw, 52px);
+      line-height: 1.04;
+      letter-spacing: -0.035em;
+    }
+
+    h3 {
+      font-size: 20px;
+      letter-spacing: -0.015em;
+    }
+
+    p { margin: 0 0 16px; }
+
+    .lede {
+      font-size: clamp(17px, 1.3vw, 19px);
+      color: var(--ink-soft);
+      line-height: 1.65;
+      max-width: 60ch;
+    }
+
+    /* Sticky Navigation */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(6, 8, 7, 0.55);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid transparent;
+      transition: background 280ms var(--ease-out), border-color 280ms var(--ease-out), box-shadow 280ms var(--ease-out);
+    }
+
+    .nav.scrolled {
+      background: rgba(6, 8, 7, 0.88);
+      border-bottom-color: var(--line);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      height: 70px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      text-decoration: none;
+      color: var(--ink);
+    }
+
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: var(--lime);
+      color: var(--lime-ink);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 0 20px rgba(200, 245, 96, 0.25);
+      transition: transform 240ms var(--ease-out), box-shadow 240ms var(--ease-out);
+    }
+
+    .brand:hover .brand-mark {
+      transform: scale(1.06) rotate(-2deg);
+      box-shadow: 0 0 26px rgba(200, 245, 96, 0.45);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+    }
+
+    .nav-links a:not(.button) {
+      position: relative;
+      text-decoration: none;
+      color: var(--muted);
+      padding: 8px 14px;
+      border-radius: 999px;
+      transition: color 180ms ease, background 180ms ease;
+    }
+
+    .nav-links a:not(.button):hover,
+    .nav-links a:not(.button).active {
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .nav-links a:not(.button).active::after {
+      content: "";
+      position: absolute;
+      bottom: 4px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 14px;
+      height: 2px;
+      border-radius: 99px;
+      background: var(--lime);
+    }
+
+    .nav-links .button {
+      margin-left: 10px;
+    }
+
+    /* Mobile Menu Button */
+    .mobile-toggle {
+      display: none;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 180ms ease, border-color 180ms ease;
+    }
+
+    .mobile-toggle:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--line-strong);
+    }
+
+    .mobile-drawer {
+      display: none;
+      position: fixed;
+      inset: 70px 0 0 0;
+      background: rgba(6, 8, 7, 0.96);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      z-index: 49;
+      padding: 28px 24px;
+      flex-direction: column;
+      gap: 10px;
+      border-top: 1px solid var(--line);
+      opacity: 0;
+      transform: translateY(-10px);
+      transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
+      pointer-events: none;
+    }
+
+    .mobile-drawer.open {
+      display: flex;
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .mobile-drawer a {
+      text-decoration: none;
+      font-size: 18px;
+      font-weight: 500;
+      padding: 14px 16px;
+      border-radius: 12px;
+      color: var(--ink-soft);
+      border: 1px solid transparent;
+      transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+    }
+
+    .mobile-drawer a:hover {
+      background: var(--panel);
+      color: var(--ink);
+      border-color: var(--line);
+    }
+
+    .mobile-drawer .button {
+      margin-top: 12px;
+      width: 100%;
+    }
+
+    /* Buttons */
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 24px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 220ms var(--ease-out), background 220ms var(--ease-out), border-color 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+    }
+
+    .button:hover {
+      transform: translateY(-2px);
+    }
+
+    .button:active {
+      transform: translateY(0);
+    }
+
+    .button.primary {
+      background: var(--lime);
+      color: var(--lime-ink);
+      border-color: var(--lime);
+      box-shadow: 0 0 24px rgba(200, 245, 96, 0.2);
+    }
+
+    .button.primary:hover {
+      background: #d5f97d;
+      border-color: #d5f97d;
+      box-shadow: 0 8px 32px rgba(200, 245, 96, 0.35);
+    }
+
+    .button.ghost {
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--ink);
+      border-color: var(--line-strong);
+    }
+
+    .button.ghost:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    .button.small {
+      min-height: 38px;
+      padding: 0 18px;
+      font-size: 13px;
+    }
+
+    /* Hero Section with Dot Grid & Ambient Orbs */
+    .hero {
+      position: relative;
+      padding: 96px 0 88px;
+      border-bottom: 1px solid var(--line);
+      overflow: hidden;
+    }
+
+    .hero-bg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+
+    .hero-dots {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(200, 245, 96, 0.14) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: radial-gradient(ellipse 80% 70% at 50% 35%, #000 30%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 35%, #000 30%, transparent 100%);
+      opacity: 0.6;
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(90px);
+      opacity: 0.45;
+      will-change: transform;
+    }
+
+    .orb-1 {
+      width: 520px;
+      height: 520px;
+      background: radial-gradient(circle, rgba(200, 245, 96, 0.28), transparent 70%);
+      top: -160px;
+      right: -80px;
+      animation: drift1 18s ease-in-out infinite alternate;
+    }
+
+    .orb-2 {
+      width: 420px;
+      height: 420px;
+      background: radial-gradient(circle, rgba(255, 122, 89, 0.16), transparent 70%);
+      bottom: -140px;
+      left: -100px;
+      animation: drift2 22s ease-in-out infinite alternate;
+    }
+
+    @keyframes drift1 {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(-45px, 35px) scale(1.08); }
+    }
+
+    @keyframes drift2 {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(50px, -30px) scale(1.12); }
+    }
+
+    .hero .wrap {
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero h1 {
+      max-width: 14.5ch;
+      margin-bottom: 12px;
+    }
+
+    .hero h1 em {
+      font-family: var(--serif);
+      font-style: italic;
+      font-weight: 400;
+      color: var(--lime);
+      letter-spacing: -0.01em;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 52px;
+      align-items: center;
+      margin-top: 28px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin: 30px 0 24px;
+    }
+
+    .proof {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .proof span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .proof span::before {
+      content: "✓";
+      color: var(--lime);
+      font-weight: 700;
+    }
+
+    /* Interactive Terminal */
+    .terminal {
+      position: relative;
+      background: rgba(12, 16, 14, 0.85);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--line-strong);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow:
+        0 32px 80px rgba(0, 0, 0, 0.6),
+        0 0 0 1px rgba(255, 255, 255, 0.03) inset,
+        0 0 50px rgba(200, 245, 96, 0.06);
+    }
+
+    .terminal-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .terminal-dots {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #27302a;
+    }
+
+    .dot.r { background: rgba(255, 122, 89, 0.7); }
+    .dot.y { background: rgba(245, 200, 96, 0.65); }
+    .dot.g { background: rgba(200, 245, 96, 0.75); }
+
+    .terminal-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .live-pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--lime);
+      box-shadow: 0 0 8px var(--lime);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    .terminal-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.25);
+      overflow-x: auto;
+    }
+
+    .tab-group {
+      display: flex;
+      gap: 6px;
+    }
+
+    .term-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 180ms ease;
+    }
+
+    .term-tab:hover {
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .term-tab.active {
+      color: var(--lime);
+      background: var(--lime-soft);
+      border-color: var(--line-lime);
+    }
+
+    .term-tab.active[data-tab="deny"] {
+      color: var(--coral);
+      background: var(--coral-soft);
+      border-color: rgba(255, 122, 89, 0.35);
+    }
+
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--line);
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 180ms ease;
+    }
+
+    .copy-btn:hover {
+      background: rgba(255, 255, 255, 0.09);
+      color: var(--ink);
+    }
+
+    .terminal-body {
+      position: relative;
+      min-height: 295px;
+      padding: 20px;
+    }
+
+    .terminal pre {
+      margin: 0;
+      font-size: 12.2px;
+      line-height: 1.75;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #dbe3d5;
+      transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+    }
+
+    .terminal pre.switching {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    .t-lime { color: var(--lime); font-weight: 600; }
+    .t-dim { color: #6f7c6b; }
+    .t-coral { color: var(--coral); font-weight: 600; }
+    .t-white { color: #f4f7f1; }
+
+    /* Sections */
+    section {
+      padding: 96px 0;
+      border-bottom: 1px solid var(--line);
+      position: relative;
+    }
+
+    .section-head {
+      max-width: 720px;
+      margin-bottom: 52px;
+    }
+
+    .section-head h2 {
+      margin-bottom: 16px;
+    }
+
+    /* Spotlight Cards (Problem & Pilot) */
+    .problem-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .card {
+      position: relative;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 28px;
+      overflow: hidden;
+      transition: transform 280ms var(--ease-out), border-color 280ms var(--ease-out), background 280ms var(--ease-out), box-shadow 280ms var(--ease-out);
+    }
+
+    .card::before,
+    .feature::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 300ms ease;
+      background: radial-gradient(
+        340px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+        rgba(200, 245, 96, 0.11),
+        transparent 65%
+      );
+    }
+
+    .card:hover,
+    .feature:hover {
+      transform: translateY(-4px);
+      border-color: var(--line-lime);
+      background: var(--panel-hover);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    .card:hover::before,
+    .feature:hover::before {
+      opacity: 1;
+    }
+
+    .card .num {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: var(--coral);
+      margin-bottom: 16px;
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--coral-soft);
+      border: 1px solid rgba(255, 122, 89, 0.22);
+    }
+
+    .card.pilot-card .num {
+      color: var(--lime);
+      background: var(--lime-soft);
+      border-color: rgba(200, 245, 96, 0.22);
+    }
+
+    .card h3 {
+      margin-bottom: 10px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .card p {
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.65;
+      margin: 0;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Steps Timeline */
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 24px;
+    }
+
+    .step {
+      position: relative;
+      display: flex;
+      gap: 20px;
+      padding: 26px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      transition: transform 260ms var(--ease-out), border-color 260ms var(--ease-out);
+    }
+
+    .step:hover {
+      transform: translateY(-3px);
+      border-color: var(--line-lime);
+    }
+
+    .step-index {
+      flex: 0 0 auto;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--lime);
+      border: 1px solid rgba(200, 245, 96, 0.35);
+      background: var(--lime-soft);
+      box-shadow: 0 0 18px rgba(200, 245, 96, 0.12);
+    }
+
+    .step h3 {
+      font-size: 18px;
+      margin-bottom: 8px;
+    }
+
+    .step p {
+      font-size: 14.5px;
+      color: var(--muted);
+      line-height: 1.65;
+      margin: 0;
+    }
+
+    .step code, .card code, .feature code, .section-head code, .faq code, p code {
+      font-size: 12.5px;
+      color: #e4ecdd;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      padding: 1.5px 6px;
+      border-radius: 6px;
+    }
+
+    /* Features Grid with Icons */
+    .features {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .feature {
+      position: relative;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 26px;
+      overflow: hidden;
+      transition: transform 280ms var(--ease-out), border-color 280ms var(--ease-out), background 280ms var(--ease-out), box-shadow 280ms var(--ease-out);
+    }
+
+    .feature-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: var(--lime-soft);
+      border: 1px solid rgba(200, 245, 96, 0.25);
+      color: var(--lime);
+      margin-bottom: 18px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .feature h3 {
+      font-size: 18px;
+      margin-bottom: 8px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .feature p {
+      font-size: 14.5px;
+      color: var(--muted);
+      line-height: 1.65;
+      margin: 0;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Pilot Rules */
+    .rules {
+      margin: 30px 0 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: rule;
+      display: grid;
+      gap: 12px;
+    }
+
+    .rules li {
+      counter-increment: rule;
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      font-size: 14.5px;
+      color: var(--muted);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px 18px;
+      transition: border-color 200ms ease, transform 200ms var(--ease-out);
+    }
+
+    .rules li:hover {
+      border-color: var(--line-strong);
+      transform: translateX(4px);
+    }
+
+    .rules li::before {
+      content: counter(rule);
+      flex: 0 0 auto;
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--lime-ink);
+      background: var(--lime);
+      margin-top: 1px;
+    }
+
+    .rules strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .rules a {
+      color: var(--lime);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    /* Comparison Table */
+    .compare-wrap {
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      overflow-x: auto;
+      background: var(--panel);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    }
+
+    .compare {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14.5px;
+    }
+
+    .compare th, .compare td {
+      text-align: left;
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .compare tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .compare tbody tr {
+      transition: background 180ms ease;
+    }
+
+    .compare tbody tr:hover {
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .compare th {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .compare td:first-child {
+      color: var(--ink);
+      font-weight: 500;
+      width: 34%;
+    }
+
+    .badge-yes {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--lime);
+      background: var(--lime-soft);
+      border: 1px solid rgba(200, 245, 96, 0.22);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .badge-no {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--line);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+    }
+
+    /* FAQ Accordion */
+    .faq {
+      display: grid;
+      gap: 10px;
+    }
+
+    .faq details {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 0 22px;
+      transition: border-color 220ms ease, background 220ms ease;
+    }
+
+    .faq details:hover {
+      border-color: var(--line-strong);
+    }
+
+    .faq details[open] {
+      border-color: rgba(200, 245, 96, 0.3);
+      background: var(--bg-elevated);
+    }
+
+    .faq summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 16.5px;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 20px 0;
+      color: var(--ink);
+    }
+
+    .faq summary::-webkit-details-marker { display: none; }
+
+    .faq summary::after {
+      content: "+";
+      flex: 0 0 auto;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--line);
+      color: var(--lime);
+      font-family: var(--mono);
+      font-size: 16px;
+      transition: transform 240ms var(--ease-out), background 200ms ease;
+    }
+
+    .faq details[open] summary::after {
+      content: "−";
+      background: var(--lime-soft);
+      border-color: var(--line-lime);
+      transform: rotate(180deg);
+    }
+
+    .faq-body {
+      overflow: hidden;
+      padding: 0 0 20px;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.65;
+      max-width: 78ch;
+      animation: fadeSlideDown 280ms var(--ease-out);
+    }
+
+    @keyframes fadeSlideDown {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* CTA Band */
+    .cta-band {
+      position: relative;
+      background: linear-gradient(135deg, #c8f560 0%, #b5eb47 100%);
+      color: var(--lime-ink);
+      border-radius: var(--radius-lg);
+      padding: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(200, 245, 96, 0.16);
+    }
+
+    .cta-band::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(11, 15, 4, 0.12) 1px, transparent 1px);
+      background-size: 20px 20px;
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .cta-band > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .cta-band h2 {
+      color: var(--lime-ink);
+      font-size: clamp(28px, 3.6vw, 42px);
+      max-width: 18ch;
+    }
+
+    .cta-band p {
+      margin: 12px 0 0;
+      max-width: 52ch;
+      color: rgba(11, 15, 4, 0.8);
+      font-size: 16px;
+    }
+
+    .cta-band .button.primary {
+      background: var(--lime-ink);
+      color: var(--lime);
+      border-color: var(--lime-ink);
+      flex: 0 0 auto;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .cta-band .button.primary:hover {
+      background: #171f09;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Footer */
+    footer {
+      padding: 44px 0 60px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 20px;
+      align-items: center;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 22px;
+    }
+
+    .footer-links a {
+      text-decoration: none;
+      transition: color 180ms ease;
+    }
+
+    .footer-links a:hover {
+      color: var(--lime);
+    }
+
+    /* Scroll Reveal Animations */
+    .reveal {
+      opacity: 0;
+      transform: translateY(24px);
+      transition: opacity 700ms var(--ease-out), transform 700ms var(--ease-out);
+      transition-delay: var(--delay, 0ms);
+      will-change: opacity, transform;
+    }
+
+    .reveal.in-view {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Pilot Terms Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(3, 5, 4, 0.8);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 260ms var(--ease-out);
+    }
+
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal-panel {
+      width: min(780px, 100%);
+      max-height: 88vh;
+      background: var(--bg-elevated);
+      border: 1px solid var(--line-strong);
+      border-radius: 22px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.7);
+      transform: scale(0.96) translateY(16px);
+      transition: transform 300ms var(--ease-out);
+    }
+
+    .modal-backdrop.open .modal-panel {
+      transform: scale(1) translateY(0);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 20px 28px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .modal-close {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      font-size: 18px;
+      transition: background 180ms ease, border-color 180ms ease;
+    }
+
+    .modal-close:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: var(--line-strong);
+    }
+
+    .modal-body {
+      padding: 28px 32px 36px;
+      overflow-y: auto;
+      line-height: 1.65;
+    }
+
+    .modal-body h1 {
+      font-size: clamp(32px, 4.5vw, 46px);
+      margin-bottom: 14px;
+    }
+
+    .modal-body h2 {
+      font-size: 20px;
+      margin: 28px 0 10px;
+      color: var(--ink);
+    }
+
+    .modal-body p {
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    .modal-body ul {
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 14.5px;
+      display: grid;
+      gap: 8px;
+      margin: 0 0 16px;
+    }
+
+    .modal-body a {
+      color: var(--lime);
+    }
+
+    /* Toast feedback */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 300;
+      background: var(--lime);
+      color: var(--lime-ink);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: 999px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+      transition: opacity 220ms ease, transform 220ms var(--ease-out);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 960px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 40px;
+      }
+      .problem-grid,
+      .features,
+      .steps {
+        grid-template-columns: 1fr;
+      }
+      .cta-band {
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 36px 28px;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .wrap {
+        width: min(1160px, calc(100% - 32px));
+      }
+      .nav-links {
+        display: none;
+      }
+      .mobile-toggle {
+        display: inline-flex;
+      }
+      .hero {
+        padding: 64px 0 56px;
+      }
+      section {
+        padding: 68px 0;
+      }
+      .modal-body {
+        padding: 22px 20px 28px;
+      }
+    }
+  </style>
 </head>
 <body>
-  <header class="nav">
+  <!-- Scroll progress bar -->
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+  <!-- Sticky Navigation -->
+  <header class="nav" id="navbar">
     <div class="wrap nav-inner">
       <a class="brand" href="#top"><span class="brand-mark">AG</span> AgentGuard</a>
       <nav class="nav-links" aria-label="Primary">
@@ -21,23 +1339,47 @@
         <a href="#faq">FAQ</a>
         <a class="button small primary" data-pilot href="#pilot">Apply for pilot</a>
       </nav>
+      <button class="mobile-toggle" id="mobileToggle" aria-label="Toggle menu" aria-expanded="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="4" y1="7" x2="20" y2="7"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="17" x2="20" y2="17"></line>
+        </svg>
+      </button>
     </div>
   </header>
 
+  <!-- Mobile Navigation Drawer -->
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile Navigation">
+    <a href="#how" class="mobile-link">How it works</a>
+    <a href="#features" class="mobile-link">Features</a>
+    <a href="#pilot" class="mobile-link">Free pilot</a>
+    <a href="#faq" class="mobile-link">FAQ</a>
+    <a href="#pilot" data-open-terms class="mobile-link">Pilot terms</a>
+    <a class="button primary" data-pilot href="#pilot">Apply for pilot</a>
+  </div>
+
   <main id="top">
+    <!-- Hero Section -->
     <section class="hero">
+      <div class="hero-bg" aria-hidden="true">
+        <div class="hero-dots"></div>
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+      </div>
+
       <div class="wrap">
-        <p class="eyebrow">Free M1 pilot programme · Phase 1</p>
-        <h1>Your agents act. <em>Now there's a record.</em></h1>
+        <p class="eyebrow reveal">Free M1 pilot programme · Phase 1</p>
+        <h1 class="reveal" style="--delay: 80ms">Your agents act. <em>Now there's a record.</em></h1>
         <div class="hero-grid">
-          <div>
+          <div class="reveal" style="--delay: 160ms">
             <p class="lede">AgentGuard is the control point between autonomous agents and the systems
               they touch. Every agent gets a revocable credential instead of ambient access. Every action
               is checked against an explicit allow policy, executed inside the gateway, and written to a
               tamper-evident hash chain — in the same transaction as its side effect.</p>
             <div class="cta-row">
               <a class="button primary" data-pilot href="#pilot">Apply for the free pilot</a>
-              <a class="button ghost" href="pilot.html">Read the pilot terms</a>
+              <a class="button ghost" href="#pilot-terms" data-open-terms>Read the pilot terms</a>
             </div>
             <div class="proof">
               <span>Deny by default</span>
@@ -46,37 +1388,44 @@
               <span>Free during Phase 1</span>
             </div>
           </div>
-          <div class="terminal" aria-label="Terminal example">
+
+          <!-- Interactive Live Terminal -->
+          <div class="terminal reveal" style="--delay: 240ms" aria-label="Interactive terminal example">
             <div class="terminal-bar">
-              <span class="dot"></span><span class="dot"></span><span class="dot"></span>
-              <span style="margin-left:8px">agentguard — live decision</span>
+              <div class="terminal-dots">
+                <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+              </div>
+              <div class="terminal-status">
+                <span class="live-pulse"></span>
+                <span>agentguard — live decision</span>
+              </div>
             </div>
-            <pre><span class="t-dim">$</span> curl -s -X POST $BASE/v1/execute \
-    -H "Authorization: Bearer $AGENT_KEY" \
-    -H "Idempotency-Key: invoice-42-1" \
-    -d '{"tool":"docs.write","resource":"docs/invoice-42",
-         "input":{"content":"invoice 42: paid"}}'
-
-<span class="t-lime">200</span> {"request_id":"req_01MAB7...",
-     "status":"succeeded",
-     "decision":"ALLOW","policy_version":1}
-
-<span class="t-dim"># audit chain, every decision:</span>
-<span class="t-dim">$</span> curl -s $BASE/v1/audit/verify \
-    -H "X-Admin-Token: $ADMIN"
-{"ok":true,"checked":17,"chain_version":1}
-
-<span class="t-coral">✗</span> <span class="t-dim">any action with no allow policy:</span>
-<span class="t-coral">403</span> {"code":"POLICY_DENIED",
-     "recovery":{"retry":"ask_human","side_effects":"none"}}</pre>
+            <div class="terminal-tabs">
+              <div class="tab-group" role="tablist">
+                <button class="term-tab active" data-tab="allow" role="tab" aria-selected="true">200 ALLOW</button>
+                <button class="term-tab" data-tab="verify" role="tab" aria-selected="false">Audit Verify</button>
+                <button class="term-tab" data-tab="deny" role="tab" aria-selected="false">403 POLICY_DENIED</button>
+              </div>
+              <button class="copy-btn" id="copyCurlBtn" type="button" title="Copy curl command">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>Copy</span>
+              </button>
+            </div>
+            <div class="terminal-body">
+              <pre id="terminalOutput"></pre>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
+    <!-- Problem Section -->
     <section id="problem">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head reveal">
           <p class="eyebrow">The gap</p>
           <h2>Agents have credentials. Almost nobody has proof of what they did.</h2>
           <p class="lede">You gave an autonomous agent a token so it could finish a task. Now the token
@@ -84,19 +1433,19 @@
             it actually changed. Logs are greppable; they are not evidence.</p>
         </div>
         <div class="problem-grid">
-          <div class="card">
+          <div class="card spotlight reveal" style="--delay: 0ms">
             <div class="num">01 / Ambient access</div>
             <h3>One token, every tool</h3>
             <p>An agent with a raw API key can call any endpoint. Revoking it means breaking every
               workflow; scoping it means hand-rolling authorization per tool.</p>
           </div>
-          <div class="card">
+          <div class="card spotlight reveal" style="--delay: 90ms">
             <div class="num">02 / Silent denials</div>
             <h3>Why did it stop?</h3>
             <p>Policy failures show up as red stack traces or, worse, a 404. Support and security
               cannot tell what was attempted, under which rule, or by whom.</p>
           </div>
-          <div class="card">
+          <div class="card spotlight reveal" style="--delay: 180ms">
             <div class="num">03 / Logs you can't trust</div>
             <h3>Edits leave no trace</h3>
             <p>Application logs can be rewritten or rotated away. After an incident, "the log says so"
@@ -106,16 +1455,17 @@
       </div>
     </section>
 
+    <!-- How It Works -->
     <section id="how">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head reveal">
           <p class="eyebrow">How it works</p>
           <h2>One gateway. One transaction. One chain.</h2>
           <p class="lede">Route agent actions through AgentGuard instead of giving agents direct access.
             Policies are explicit grants; anything not granted is denied.</p>
         </div>
         <div class="steps">
-          <div class="step">
+          <div class="step reveal" style="--delay: 0ms">
             <div class="step-index">1</div>
             <div>
               <h3>Register the agent, issue a credential</h3>
@@ -124,7 +1474,7 @@
                 expire, suspend or revoke from the admin API — effective on the next request.</p>
             </div>
           </div>
-          <div class="step">
+          <div class="step reveal" style="--delay: 80ms">
             <div class="step-index">2</div>
             <div>
               <h3>Write an explicit allow policy</h3>
@@ -133,7 +1483,7 @@
                 and nothing is written.</p>
             </div>
           </div>
-          <div class="step">
+          <div class="step reveal" style="--delay: 160ms">
             <div class="step-index">3</div>
             <div>
               <h3>Send actions to <code>/v1/execute</code></h3>
@@ -142,7 +1492,7 @@
                 side effects.</p>
             </div>
           </div>
-          <div class="step">
+          <div class="step reveal" style="--delay: 240ms">
             <div class="step-index">4</div>
             <div>
               <h3>Verify provenance any time</h3>
@@ -155,9 +1505,10 @@
       </div>
     </section>
 
+    <!-- Features Section -->
     <section id="features">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head reveal">
           <p class="eyebrow">What's in the box</p>
           <h2>Small surface. Hard guarantees.</h2>
           <p class="lede">M1 is deliberately narrow: the parts an agent governance product is worthless
@@ -165,32 +1516,50 @@
             independently audited. Known limits are published in <code>SECURITY.md</code>.</p>
         </div>
         <div class="features">
-          <div class="feature">
+          <div class="feature spotlight reveal" style="--delay: 0ms">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
             <h3>Deny by default</h3>
             <p>Explicit allow policies only. Deny overrides allow regardless of order. Globs escape
               regex metacharacters; unknown constraints fail closed.</p>
           </div>
-          <div class="feature">
+          <div class="feature spotlight reveal" style="--delay: 70ms">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            </div>
             <h3>Verifiable audit chain</h3>
             <p>Per-tenant SHA-256 hash chain over canonical JSON. <code>payload_canonical</code> is
               stored so verification re-hashes the exact bytes that were committed.</p>
           </div>
-          <div class="feature">
+          <div class="feature spotlight reveal" style="--delay: 140ms">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </div>
             <h3>Atomic executions</h3>
             <p>Tool call, execution row and audit event commit together. A tool failure rolls back its
               writes and still records <code>execution.failed</code>.</p>
           </div>
-          <div class="feature">
+          <div class="feature spotlight reveal" style="--delay: 210ms">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </div>
             <h3>Idempotency built in</h3>
             <p><code>Idempotency-Key</code> replays return the exact original status, body and
               <code>request_id</code>. Same key, different body → <code>409</code>.</p>
           </div>
-          <div class="feature">
+          <div class="feature spotlight reveal" style="--delay: 280ms">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
             <h3>Credential hygiene</h3>
             <p>Secrets are shown once and stored only as peppered HMACs. Tokens and document content
               never appear in logs.</p>
           </div>
-          <div class="feature">
+          <div class="feature spotlight reveal" style="--delay: 350ms">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            </div>
             <h3>Machines and humans can read errors</h3>
             <p>Every failure is <code>application/problem+json</code> with a stable <code>code</code>,
               a one-line <code>fix</code>, recovery hints and the matching <code>request_id</code>.</p>
@@ -199,9 +1568,10 @@
       </div>
     </section>
 
+    <!-- Free Pilot Programme -->
     <section id="pilot">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head reveal">
           <p class="eyebrow">Phase 1 · Free Pilot Programme</p>
           <h2>Free controlled evaluations while we learn what actually helps.</h2>
           <p class="lede">We are offering a small number of free, time-limited evaluations to real
@@ -209,21 +1579,21 @@
             plans come later in Phase 2; pilot participants are never auto-enrolled.</p>
         </div>
         <div class="problem-grid">
-          <div class="card">
+          <div class="card pilot-card spotlight reveal" style="--delay: 0ms">
             <div class="num">What you get</div>
             <h3>A 30-day evaluation</h3>
             <p>An evaluation license for one internal, non-production workflow; deployment
               instructions and the demo script; access to the admin and agent APIs; and a shared
               written feedback channel. Support is best-effort and limited — not unlimited.</p>
           </div>
-          <div class="card">
+          <div class="card pilot-card spotlight reveal" style="--delay: 90ms">
             <div class="num">What we ask</div>
             <h3>Real usage and honest feedback</h3>
             <p>Try one real agent workflow, tell us where setup or policy design hurt, report bugs
               you hit, and tell us whether it was worth it. We will only quote or name you publicly
               with your written permission.</p>
           </div>
-          <div class="card">
+          <div class="card pilot-card spotlight reveal" style="--delay: 180ms">
             <div class="num">What this is not</div>
             <h3>Not a production promise</h3>
             <p>No SLA, no enterprise-grade guarantee, no independent audit yet. Single-replica SQLite
@@ -231,124 +1601,155 @@
               permit redistribution or production deployment.</p>
           </div>
         </div>
-        <ol class="rules" aria-label="Pilot rules">
-          <li><strong>Free is not unlimited support.</strong> Feedback and setup questions are handled
-            on a best-effort, written basis with no response-time commitment.</li>
-          <li><strong>No unvalidated guarantees.</strong> We will not claim enterprise readiness or
-            independent security validation before it exists.</li>
-          <li><strong>Proprietary source stays closed.</strong> The pilot is a license to use the
-            evaluation build, not a source-code grant.</li>
-          <li><strong>The evaluation license is explicit.</strong> 30 days, internal non-production
-            evaluation only, no redistribution — see <a href="pilot.html">pilot terms</a>.</li>
-          <li><strong>Permission first.</strong> No customer name, quote, or testimonial is used
-            publicly without written permission.</li>
+        <ol class="rules reveal" style="--delay: 120ms" aria-label="Pilot rules">
+          <li><div><strong>Free is not unlimited support.</strong> Feedback and setup questions are handled
+            on a best-effort, written basis with no response-time commitment.</div></li>
+          <li><div><strong>No unvalidated guarantees.</strong> We will not claim enterprise readiness or
+            independent security validation before it exists.</div></li>
+          <li><div><strong>Proprietary source stays closed.</strong> The pilot is a license to use the
+            evaluation build, not a source-code grant.</div></li>
+          <li><div><strong>The evaluation license is explicit.</strong> 30 days, internal non-production
+            evaluation only, no redistribution — see <a href="#pilot-terms" data-open-terms>pilot terms</a>.</div></li>
+          <li><div><strong>Permission first.</strong> No customer name, quote, or testimonial is used
+            publicly without written permission.</div></li>
         </ol>
-        <div class="cta-row" style="margin-top:28px">
+        <div class="cta-row reveal" style="--delay: 180ms; margin-top: 32px">
           <a class="button primary" data-pilot href="#pilot">Apply for the free pilot</a>
-          <a class="button ghost" href="pilot.html">Read pilot terms</a>
+          <a class="button ghost" href="#pilot-terms" data-open-terms>Read pilot terms</a>
         </div>
       </div>
     </section>
 
+    <!-- Comparison Table -->
     <section id="compare">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head reveal">
           <p class="eyebrow">Compared to the DIY stack</p>
           <h2>What you'd otherwise assemble from logs, proxies and hope.</h2>
         </div>
-        <div class="compare-wrap">
+        <div class="compare-wrap reveal" style="--delay: 80ms">
           <table class="compare">
             <thead>
               <tr><th>Need</th><th>AgentGuard M1</th><th>DIY logs + proxy</th></tr>
             </thead>
             <tbody>
-              <tr><td>Default-deny policy per agent</td><td class="yes">Yes, explicit allow/deny with globs</td><td class="no">Hand-rolled per service</td></tr>
-              <tr><td>Tamper detection on the audit trail</td><td class="yes">SHA-256 hash chain + verify endpoint</td><td class="no">Trust the log store</td></tr>
-              <tr><td>Atomic side effect + audit record</td><td class="yes">One transaction, savepoint rollback</td><td class="no">Best-effort logging</td></tr>
-              <tr><td>Idempotent retries</td><td class="yes">Stored replay with original request_id</td><td class="no">Per-service, if any</td></tr>
-              <tr><td>Revocable, non-plaintext credentials</td><td class="yes">Peppered HMAC, expiry, rotation</td><td class="no">Raw API keys</td></tr>
-              <tr><td>Machine-readable errors</td><td class="yes">problem+json with stable codes</td><td class="no">Ad hoc</td></tr>
-              <tr><td>Deployment footprint</td><td class="yes">One container, one SQLite volume</td><td class="no">Several services to glue</td></tr>
+              <tr>
+                <td>Default-deny policy per agent</td>
+                <td><span class="badge-yes">✓ Yes, explicit allow/deny with globs</span></td>
+                <td><span class="badge-no">Hand-rolled per service</span></td>
+              </tr>
+              <tr>
+                <td>Tamper detection on the audit trail</td>
+                <td><span class="badge-yes">✓ SHA-256 hash chain + verify endpoint</span></td>
+                <td><span class="badge-no">Trust the log store</span></td>
+              </tr>
+              <tr>
+                <td>Atomic side effect + audit record</td>
+                <td><span class="badge-yes">✓ One transaction, savepoint rollback</span></td>
+                <td><span class="badge-no">Best-effort logging</span></td>
+              </tr>
+              <tr>
+                <td>Idempotent retries</td>
+                <td><span class="badge-yes">✓ Stored replay with original request_id</span></td>
+                <td><span class="badge-no">Per-service, if any</span></td>
+              </tr>
+              <tr>
+                <td>Revocable, non-plaintext credentials</td>
+                <td><span class="badge-yes">✓ Peppered HMAC, expiry, rotation</span></td>
+                <td><span class="badge-no">Raw API keys</span></td>
+              </tr>
+              <tr>
+                <td>Machine-readable errors</td>
+                <td><span class="badge-yes">✓ problem+json with stable codes</span></td>
+                <td><span class="badge-no">Ad hoc</span></td>
+              </tr>
+              <tr>
+                <td>Deployment footprint</td>
+                <td><span class="badge-yes">✓ One container, one SQLite volume</span></td>
+                <td><span class="badge-no">Several services to glue</span></td>
+              </tr>
             </tbody>
           </table>
         </div>
-        <p class="muted" style="margin-top:16px;font-size:13px">Known M1 limits are published in
+        <p class="muted reveal" style="--delay: 140ms; margin-top: 18px; font-size: 13.5px">Known M1 limits are published in
           <code>SECURITY.md</code>: single-writer SQLite, bearer-only auth, no external anchoring yet.
           M1 is an evaluation build and has not been independently audited.</p>
       </div>
     </section>
 
+    <!-- FAQ Section -->
     <section id="faq">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head reveal">
           <p class="eyebrow">FAQ</p>
           <h2>Questions a reviewer will ask.</h2>
         </div>
-        <div class="faq">
+        <div class="faq reveal" style="--delay: 80ms">
           <details open>
             <summary>How do I join the free pilot, and does it cost anything?</summary>
-            <p>Email the pilot address with the agent workflow you want to try and your stack. If
+            <div class="faq-body">Email the pilot address with the agent workflow you want to try and your stack. If
               accepted, we send the evaluation license and deployment checklist. Phase 1 is free — no
               payment is collected and no card is required. Paid plans are planned for Phase 2 after
-              boards; nothing auto-charges.</p>
+              boards; nothing auto-charges.</div>
           </details>
           <details>
             <summary>What support is included?</summary>
-            <p>Best-effort written feedback and setup guidance, with no SLA or response-time guarantee.
+            <div class="faq-body">Best-effort written feedback and setup guidance, with no SLA or response-time guarantee.
               Free does not mean unlimited support: we focus on fixing product bugs and learning from
-              pilot feedback, not providing production operations or custom development.</p>
+              pilot feedback, not providing production operations or custom development.</div>
           </details>
           <details>
             <summary>Is AgentGuard enterprise-ready or independently audited?</summary>
-            <p>No. M1 has automated tests (unit, integration, security, concurrency and contract) and
+            <div class="faq-body">No. M1 has automated tests (unit, integration, security, concurrency and contract) and
               its limits are published in <code>SECURITY.md</code>, but it has not had an independent
               third-party security audit. Do not deploy it in production or against sensitive data
-              without your own review.</p>
+              without your own review.</div>
           </details>
           <details>
             <summary>Where does it run?</summary>
-            <p>Inside infrastructure you control. Docker Compose is the default: one API container,
+            <div class="faq-body">Inside infrastructure you control. Docker Compose is the default: one API container,
               one named SQLite volume, <code>alembic upgrade head</code> on start. No outbound calls
-              from the gateway, no phone-home, no third-party data path.</p>
+              from the gateway, no phone-home, no third-party data path.</div>
           </details>
           <details>
             <summary>What happens when a policy doesn't match?</summary>
-            <p>The request is denied. Authorize returns <code>200</code> with
+            <div class="faq-body">The request is denied. Authorize returns <code>200</code> with
               <code>"decision":"DENY"</code>; execute returns <code>403 POLICY_DENIED</code> with
               <code>side_effects: "none"</code>, writes nothing to the protected resource, and records
               an <code>execution.blocked</code> audit event. Any matching deny policy overrides every
-              allow.</p>
+              allow.</div>
           </details>
           <details>
             <summary>Can I see the source code?</summary>
-            <p>AgentGuard is proprietary. The evaluation license grants use of the evaluation build
+            <div class="faq-body">AgentGuard is proprietary. The evaluation license grants use of the evaluation build
               for internal evaluation only; it does not include source code, redistribution rights, or
-              a production license. Those are commercial terms for Phase 2.</p>
+              a production license. Those are commercial terms for Phase 2.</div>
           </details>
           <details>
             <summary>Will you quote my feedback or company name?</summary>
-            <p>Only with your written permission. Pilot feedback stays private by default, and we
-              will ask before publishing any quote, case study, or testimonial.</p>
+            <div class="faq-body">Only with your written permission. Pilot feedback stays private by default, and we
+              will ask before publishing any quote, case study, or testimonial.</div>
           </details>
           <details>
             <summary>What about retries and duplicate writes?</summary>
-            <p>Send an <code>Idempotency-Key</code>. Replaying the same body returns the stored status,
+            <div class="faq-body">Send an <code>Idempotency-Key</code>. Replaying the same body returns the stored status,
               body and original <code>request_id</code> with <code>Idempotent-Replay: true</code>.
-              Reusing the key with a different body returns <code>409 IDEMPOTENCY_CONFLICT</code>.</p>
+              Reusing the key with a different body returns <code>409 IDEMPOTENCY_CONFLICT</code>.</div>
           </details>
           <details>
             <summary>Does this replace our orchestration framework or model?</summary>
-            <p>No. Keep your agent framework. AgentGuard replaces the ambient credential and the
+            <div class="faq-body">No. Keep your agent framework. AgentGuard replaces the ambient credential and the
               "just call the API" step with a governed execute call and a provenance record. No
-              dashboards to learn in M1; you get curl, OpenAPI and an audited chain.</p>
+              dashboards to learn in M1; you get curl, OpenAPI and an audited chain.</div>
           </details>
         </div>
       </div>
     </section>
 
+    <!-- Final CTA Band -->
     <section>
       <div class="wrap">
-        <div class="cta-band">
+        <div class="cta-band reveal">
           <div>
             <h2>Put your agent's next action on the record.</h2>
             <p>Phase 1 pilots are free and limited. Try one real workflow, tell us where it breaks,
@@ -360,18 +1761,355 @@
     </section>
   </main>
 
+  <!-- Footer -->
   <footer>
     <div class="wrap footer-inner">
       <div>© <span data-year>2026</span> AgentGuard. Proprietary software. Free evaluation license only.</div>
       <div class="footer-links">
         <a data-demo href="#pilot">Contact</a>
-        <a href="pilot.html">Pilot terms</a>
+        <a href="#pilot-terms" data-open-terms>Pilot terms</a>
         <a href="#pilot">Free pilot</a>
       </div>
     </div>
   </footer>
 
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <!-- Pilot Terms Modal (All 8 sections from pilot.html) -->
+  <div class="modal-backdrop" id="termsModal" role="dialog" aria-modal="true" aria-labelledby="termsModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <span class="brand" style="font-size: 14px"><span class="brand-mark" style="width: 26px; height: 26px; font-size: 10px">AG</span> Phase 1 · Pilot Terms</span>
+        <button class="modal-close" id="closeTermsBtn" aria-label="Close pilot terms">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="eyebrow">Phase 1 · Pilot programme</p>
+        <h1 id="termsModalTitle">Free Pilot Terms</h1>
+        <p class="lede">A plain-language summary of the AgentGuard M1 free pilot programme. The binding
+          terms are the evaluation license supplied with the evaluation build. This page is a summary,
+          not legal advice.</p>
+
+        <h2>1. What the pilot is</h2>
+        <p>A free, time-limited, controlled evaluation of the proprietary AgentGuard M1 build for one
+          internal, non-production workflow. It exists to gather feedback, find bugs and measure whether
+          AgentGuard is useful. Phase 1 runs while the maintainer finishes board exams; commercial plans
+          are planned for Phase 2.</p>
+
+        <h2>2. What you receive</h2>
+        <ul>
+          <li>A 30-day, non-exclusive, non-transferable evaluation license for internal evaluation only.</li>
+          <li>Access to the evaluation build and deployment instructions.</li>
+          <li>A best-effort written channel for setup questions and feedback.</li>
+        </ul>
+
+        <h2>3. What you do not receive</h2>
+        <ul>
+          <li>No source code, no right to modify, redistribute, sublicense or host for third parties.</li>
+          <li>No production-use license, no commercial license, no service-level agreement.</li>
+          <li>No unlimited support, custom development, or response-time guarantee.</li>
+          <li>No promise of enterprise readiness or independent security certification.</li>
+        </ul>
+
+        <h2>4. Your responsibilities</h2>
+        <ul>
+          <li>Use the evaluation build only in a non-production environment and on data you are allowed to use.</li>
+          <li>Do not share credentials, admin tokens, or the evaluation package with anyone else.</li>
+          <li>Do not send secrets or customer data in pilot emails or feedback.</li>
+          <li>Tell us about bugs and usability problems you encounter, if you can.</li>
+        </ul>
+
+        <h2>5. Feedback and testimonials</h2>
+        <p>Feedback stays private by default. We will not publish your name, company, quote or case study
+          without your prior written permission. You can give feedback without agreeing to be quoted.</p>
+
+        <h2>6. No warranty; known limits</h2>
+        <p>The evaluation build is provided “as is”, without warranties of any kind. It has automated
+          tests but has not been independently audited. Published M1 limits include single-replica SQLite
+          storage, bearer-only authentication without request signing, no external audit anchoring, and
+          no approvals/MCP/delegation. Do not use it to protect production or sensitive workloads.</p>
+
+        <h2>7. Term and termination</h2>
+        <p>The evaluation license runs for 30 days from delivery or until the pilot ends, whichever is
+          earlier. Either side can stop at any time. After the pilot you must stop using the evaluation
+          build and delete your copy unless you enter a separate commercial license.</p>
+
+        <h2>8. Phase 2 is optional</h2>
+        <p>When Phase 2 opens, you may be invited to discuss a paid commercial license. Pilot
+          participation never creates a payment obligation or auto-enrols you in a paid plan.</p>
+
+        <p class="muted" style="margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line)">
+          Questions about these terms? Use the <a data-demo href="#pilot">contact link</a> or
+          <a data-pilot href="#pilot">apply for the free pilot</a>.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite">Copied to clipboard</div>
+
+  <!-- Inline Config (preserved from config.js) -->
+  <script>
+    window.AGENTGUARD_CONFIG = {
+      brand: "AgentGuard",
+      contactEmail: "awkencontact@gmail.com",
+    };
+  </script>
+
+  <!-- App Logic (preserved mailto & year logic + UI enhancements) -->
+  <script>
+    (function () {
+      var cfg = window.AGENTGUARD_CONFIG || {};
+      var email = cfg.contactEmail || "";
+
+      function mailto(subject, body) {
+        return (
+          "mailto:" +
+          email +
+          "?subject=" +
+          encodeURIComponent(subject) +
+          "&body=" +
+          encodeURIComponent(body)
+        );
+      }
+
+      document.querySelectorAll("[data-demo]").forEach(function (el) {
+        el.setAttribute(
+          "href",
+          mailto(
+            "AgentGuard demo request",
+            "Hi — I'd like a short walkthrough of AgentGuard.\n\nTeam / project:\nAgent workflow:\nStack:"
+          )
+        );
+        el.setAttribute("data-cta", "demo");
+      });
+
+      document.querySelectorAll("[data-pilot]").forEach(function (el) {
+        el.setAttribute(
+          "href",
+          mailto(
+            "AgentGuard free pilot application",
+            "Hi — I'd like to apply for the Phase 1 free pilot.\n\n" +
+              "What the agent does:\nStack / runtime:\nWhat the agent needs to read or write:\n" +
+              "Do not include secrets, tokens, or customer data."
+          )
+        );
+        el.setAttribute("data-cta", "pilot");
+      });
+
+      document.querySelectorAll("[data-year]").forEach(function (el) {
+        el.textContent = String(new Date().getFullYear());
+      });
+
+      // Scroll progress bar & sticky navbar state
+      var progressEl = document.getElementById("scrollProgress");
+      var navbar = document.getElementById("navbar");
+      var navLinks = Array.from(document.querySelectorAll(".nav-links a[href^='#']:not(.button)"));
+      var sections = navLinks
+        .map(function (a) { return document.querySelector(a.getAttribute("href")); })
+        .filter(Boolean);
+
+      function onScroll() {
+        var scrollTop = window.scrollY || document.documentElement.scrollTop;
+        var docHeight = document.documentElement.scrollHeight - window.innerHeight;
+        var pct = docHeight > 0 ? (scrollTop / docHeight) * 100 : 0;
+        if (progressEl) progressEl.style.width = pct + "%";
+        if (navbar) navbar.classList.toggle("scrolled", scrollTop > 20);
+
+        // Active nav highlight
+        var current = "";
+        sections.forEach(function (sec) {
+          if (scrollTop >= sec.offsetTop - 160) {
+            current = "#" + sec.id;
+          }
+        });
+        navLinks.forEach(function (a) {
+          a.classList.toggle("active", a.getAttribute("href") === current);
+        });
+      }
+      window.addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+
+      // IntersectionObserver for staggered scroll reveals
+      var reveals = document.querySelectorAll(".reveal");
+      if ("IntersectionObserver" in window) {
+        var observer = new IntersectionObserver(
+          function (entries) {
+            entries.forEach(function (entry) {
+              if (entry.isIntersecting) {
+                entry.target.classList.add("in-view");
+                observer.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+        );
+        reveals.forEach(function (el) { observer.observe(el); });
+      } else {
+        reveals.forEach(function (el) { el.classList.add("in-view"); });
+      }
+
+      // Cursor-following radial spotlight glow on .spotlight cards
+      document.querySelectorAll(".spotlight").forEach(function (card) {
+        card.addEventListener("mousemove", function (e) {
+          var rect = card.getBoundingClientRect();
+          card.style.setProperty("--mouse-x", (e.clientX - rect.left) + "px");
+          card.style.setProperty("--mouse-y", (e.clientY - rect.top) + "px");
+        });
+      });
+
+      // Interactive Terminal Tabs
+      var terminalData = {
+        allow: {
+          raw: 'curl -s -X POST $BASE/v1/execute \\\n  -H "Authorization: Bearer $AGENT_KEY" \\\n  -H "Idempotency-Key: invoice-42-1" \\\n  -d \'{"tool":"docs.write","resource":"docs/invoice-42","input":{"content":"invoice 42: paid"}}\'',
+          html: '<span class="t-dim">$</span> curl -s -X POST $BASE/v1/execute \\\n' +
+                '    -H "Authorization: Bearer $AGENT_KEY" \\\n' +
+                '    -H "Idempotency-Key: invoice-42-1" \\\n' +
+                '    -d \'{"tool":"docs.write","resource":"docs/invoice-42",\n' +
+                '         "input":{"content":"invoice 42: paid"}}\'\n\n' +
+                '<span class="t-lime">200</span> {"request_id":"req_01MAB7...",\n' +
+                '     "status":"succeeded",\n' +
+                '     "decision":"ALLOW","policy_version":1}'
+        },
+        verify: {
+          raw: 'curl -s $BASE/v1/audit/verify -H "X-Admin-Token: $ADMIN"',
+          html: '<span class="t-dim"># audit chain, every decision:</span>\n' +
+                '<span class="t-dim">$</span> curl -s $BASE/v1/audit/verify \\\n' +
+                '    -H "X-Admin-Token: $ADMIN"\n\n' +
+                '<span class="t-lime">200</span> {"ok":true,"checked":17,"chain_version":1}\n\n' +
+                '<span class="t-dim"># if a single row is edited or deleted:</span>\n' +
+                '<span class="t-coral">409</span> {"code":"AUDIT_CHAIN_BROKEN","first_bad_seq":9}'
+        },
+        deny: {
+          raw: 'curl -s -X POST $BASE/v1/execute -H "Authorization: Bearer $AGENT_KEY" -d \'{"tool":"docs.delete","resource":"docs/invoice-42"}\'',
+          html: '<span class="t-coral">✗</span> <span class="t-dim">any action with no allow policy:</span>\n' +
+                '<span class="t-dim">$</span> curl -s -X POST $BASE/v1/execute \\\n' +
+                '    -H "Authorization: Bearer $AGENT_KEY" \\\n' +
+                '    -d \'{"tool":"docs.delete","resource":"docs/invoice-42"}\'\n\n' +
+                '<span class="t-coral">403</span> {"code":"POLICY_DENIED",\n' +
+                '     "recovery":{"retry":"ask_human","side_effects":"none"}}'
+        }
+      };
+
+      var activeTab = "allow";
+      var terminalOutput = document.getElementById("terminalOutput");
+      var tabBtns = document.querySelectorAll(".term-tab");
+
+      function renderTerminal(key, animate) {
+        activeTab = key;
+        if (!terminalOutput) return;
+        if (animate) {
+          terminalOutput.classList.add("switching");
+          setTimeout(function () {
+            terminalOutput.innerHTML = terminalData[key].html;
+            terminalOutput.classList.remove("switching");
+          }, 160);
+        } else {
+          terminalOutput.innerHTML = terminalData[key].html;
+        }
+      }
+
+      tabBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var key = btn.getAttribute("data-tab");
+          tabBtns.forEach(function (b) {
+            b.classList.remove("active");
+            b.setAttribute("aria-selected", "false");
+          });
+          btn.classList.add("active");
+          btn.setAttribute("aria-selected", "true");
+          renderTerminal(key, true);
+        });
+      });
+      renderTerminal("allow", false);
+
+      // Copy curl button with toast (using document.execCommand for iframe compatibility)
+      var copyBtn = document.getElementById("copyCurlBtn");
+      var toast = document.getElementById("toast");
+      var toastTimer;
+
+      function showToast(msg) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toast.classList.remove("show");
+        }, 2000);
+      }
+
+      if (copyBtn) {
+        copyBtn.addEventListener("click", function () {
+          var text = terminalData[activeTab].raw;
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand("copy");
+            showToast("Copied curl command");
+          } catch (err) {
+            showToast("Select text to copy");
+          }
+          document.body.removeChild(ta);
+        });
+      }
+
+      // Mobile menu drawer
+      var mobileToggle = document.getElementById("mobileToggle");
+      var mobileDrawer = document.getElementById("mobileDrawer");
+
+      function toggleMobileMenu(force) {
+        var isOpen = typeof force === "boolean" ? force : !mobileDrawer.classList.contains("open");
+        mobileDrawer.classList.toggle("open", isOpen);
+        mobileToggle.setAttribute("aria-expanded", String(isOpen));
+        document.body.style.overflow = isOpen ? "hidden" : "";
+      }
+
+      if (mobileToggle && mobileDrawer) {
+        mobileToggle.addEventListener("click", function () { toggleMobileMenu(); });
+        mobileDrawer.querySelectorAll("a").forEach(function (a) {
+          a.addEventListener("click", function () { toggleMobileMenu(false); });
+        });
+      }
+
+      // Pilot Terms Modal
+      var termsModal = document.getElementById("termsModal");
+      var closeTermsBtn = document.getElementById("closeTermsBtn");
+
+      function openTerms(e) {
+        if (e) e.preventDefault();
+        if (!termsModal) return;
+        termsModal.classList.add("open");
+        document.body.style.overflow = "hidden";
+      }
+
+      function closeTerms() {
+        if (!termsModal) return;
+        termsModal.classList.remove("open");
+        document.body.style.overflow = "";
+      }
+
+      document.querySelectorAll("[data-open-terms]").forEach(function (el) {
+        el.addEventListener("click", openTerms);
+      });
+
+      if (closeTermsBtn) closeTermsBtn.addEventListener("click", closeTerms);
+      if (termsModal) {
+        termsModal.addEventListener("click", function (e) {
+          if (e.target === termsModal) closeTerms();
+        });
+      }
+
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+          closeTerms();
+          if (mobileDrawer && mobileDrawer.classList.contains("open")) {
+            toggleMobileMenu(false);
+          }
+        }
+      });
+    })();
+  </script>
 </body>
 </html>
